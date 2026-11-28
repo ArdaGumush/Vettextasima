@@ -7997,7 +7997,7 @@ const VTXPopup = {
   _done: false, _item: null, _timer: null,
   _seen() { try { return JSON.parse(localStorage.getItem('vtx-pop-seen') || '{}'); } catch (e) { return {}; } },
   _mark(id) { try { const m = this._seen(); m[id] = new Date().toISOString().slice(0, 10); localStorage.setItem('vtx-pop-seen', JSON.stringify(m)); } catch (e) {} },
-  _busy() { return ['login-overlay', 'reg-overlay', 'modal-overlay', 'pop-overlay'].some(id => { const el = document.getElementById(id); return el && el.classList.contains('open'); }); },
+  _busy() { if (window.UI2 && UI2.tour && UI2.tour.on) return true; return ['login-overlay', 'reg-overlay', 'modal-overlay', 'pop-overlay'].some(id => { const el = document.getElementById(id); return el && el.classList.contains('open'); }); },
   _fmt(t) { return freeEsc(t || '').replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/\\n|\n/g, '<br>'); },
   _okLink(u) { return /^https:\/\//i.test(String(u || '')); },
   // Oturum ya da demo hazır olunca çağrılır; başka bir pencere açıksa biraz sonra tekrar dener.
@@ -8018,6 +8018,8 @@ const VTXPopup = {
       if (d.siklik === 'bir_kere' && seen[d.id]) return false;
       if (d.siklik === 'her_gun' && seen[d.id] === today) return false;
       if (d.tur === 'anket' && !(Array.isArray(d.secenekler) && d.secenekler.length)) return false;
+      // Turu açan duyuru: yeni turu zaten bitirmiş olana gösterilmez
+      if (/#tutorial$/i.test(d.buton_link || '')) { try { if (localStorage.getItem('vtx-tour2-done') === '1' || localStorage.getItem('vettex-tutorial-done') !== '1') return false; } catch (e) {} }
       return true;
     });
     if (!pick || this._busy()) return;
@@ -8073,6 +8075,8 @@ const VTXPopup = {
   go() {
     const d = this._item; if (!d || !this._okLink(d.buton_link)) return;
     this._mark(d.id);
+    // "…#tutorial" ile biten link dışarı açılmaz: uygulamanın içindeki turu başlatır
+    if (/#tutorial$/i.test(d.buton_link) && window.UI2 && UI2.tour) { this.close(); setTimeout(() => replayTutorial(), 250); return; }
     try { window.open(d.buton_link, VTX.isNative() ? '_system' : '_blank'); } catch (e) {}
     this.close();
   },
@@ -10148,7 +10152,7 @@ window.__vtxBack = function (opts) {
     if (!S) return;
     clearInterval(timer); S = null;
     restore();
-    try { localStorage.setItem(DONE_KEY, '1'); } catch (e) {}
+    try { localStorage.setItem(DONE_KEY, '1'); if (done) localStorage.setItem('vtx-tour2-done', '1'); } catch (e) {}
     if (root) { root.remove(); root = null; }
     if (msg && typeof showToast === 'function') showToast(msg);
   }
@@ -10164,7 +10168,8 @@ window.__vtxBack = function (opts) {
     waitT = setInterval(() => {
       if (!ready()) return;
       clearInterval(waitT);
-      S = true; mand = !force; list = steps(); i = 0; lastEl = null; advancing = false;
+      let wasDone = '1'; try { wasDone = localStorage.getItem(DONE_KEY); } catch (e) {}
+      S = true; mand = !force || wasDone !== '1'; list = steps(); i = 0; lastEl = null; advancing = false;
       setup(); build(); tick();
       timer = setInterval(tick, 120);
       addEventListener('resize', () => S && tick());
@@ -10177,11 +10182,16 @@ window.__vtxBack = function (opts) {
     if (typeof back === 'function') window.__vtxBack = function (opts) { if (S && mand) return true; return back(opts); };
   });
 
-  // İlk açılış: tur tamamlanmadıysa giriş ekranları kapandıktan sonra başlar
+  // İlk açılış: tur tamamlanmadıysa giriş ekranları kapandıktan sonra başlar.
+  // vettex.app/#tutorial adresiyle gelinirse (eski uygulama sürümlerindeki duyuru butonu) tur yeniden açılır.
   document.addEventListener('DOMContentLoaded', () => {
     setTimeout(() => {
       let done = '1'; try { done = localStorage.getItem(DONE_KEY); } catch (e) {}
       if (done !== '1') start(false);
+      else if (/^#tutorial$/i.test(location.hash)) {
+        try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+        start(true);
+      }
     }, 600);
   });
 })();
