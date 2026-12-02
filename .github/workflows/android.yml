@@ -217,7 +217,7 @@ jobs:
             "plugins": { "SocialLogin": { "providers": { "google": true, "facebook": false, "apple": false, "twitter": false } } }
           }
           JSON
-          npm install @capacitor/core@latest @capacitor/android@latest @capacitor/app@latest @capacitor/cli@latest @capgo/capacitor-social-login@latest cordova-plugin-purchase@latest
+          npm install @capacitor/core@^8 @capacitor/android@^8 @capacitor/app@^8 @capacitor/cli@^8 @capgo/capacitor-social-login@^8 cordova-plugin-purchase@latest   # 9.x Node 24 istiyor ve kırıcı değişiklikler içeriyor; 8de sabit
           npx cap --version
           # cordova-plugin-purchase: Google Play Billing 8 (abonelik) — BILLING izni eklentiyle gelir
           npx cap add android
