@@ -10061,6 +10061,11 @@ window.__vtxBack = function (opts) {
 
   function tick() {
     if (!S) return;
+    // Giriş, kayıt formu, duyuru veya ödeme ekranı açılırsa tur bekler (üstüne binmez, kullanıcıyı kilitlemez)
+    if (['login-overlay', 'reg-overlay', 'pop-overlay', 'paywall-overlay'].some(id => { const e = $(id); return e && e.classList.contains('open'); })) {
+      if (root) root.style.display = 'none'; return;
+    }
+    if (root && root.style.display === 'none') { root.style.display = ''; lastEl = null; }
     const st = list[i]; if (!st) return;
     if (st.needCase && !inCase() && !resultOpen()) {
       // Zorunlu turda vakadan çıkılırsa tur bitmez: hasta kabulünden yeniden başlar
