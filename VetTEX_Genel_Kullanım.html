@@ -7590,13 +7590,31 @@ const VTX = window.VTX = {
     this.updateUI();
   },
 
+  // ── Açık vaka kampanyası (sadece web): sunucu herkese tüm vakaları okutuyorsa hepsi açılır.
+  // Açıp kapatmak SQL ile: "cases" tablosuna anon okuma izni verilince açılır, izin kaldırılınca kapanır.
+  openDemo: false,
+  demoLabel() { return this.openDemo ? 'tüm vakalar açık' : FREE_CASE_KEYS.length + ' demo vaka açık'; },
+  async openCampaign() {
+    if (this.isNative() || !this.authOn() || !REMOTE_CASES || this.session || this._campaignTried) return;
+    this._campaignTried = true;
+    try {
+      const r = await fetch(SUPABASE_URL + '/rest/v1/cases?select=key,data,is_free,usg,eko,dif&is_free=eq.false', { headers: { apikey: SUPABASE_ANON_KEY } });
+      if (!r.ok) return;
+      const rows = await r.json();
+      if (!Array.isArray(rows) || !rows.length) return;          // kampanya kapalı: sunucu ücretli vakaları göstermez
+      this._ingest(rows); this.openDemo = true;
+      this.updateUI();
+      const b = document.querySelector('#login-demo small'); if (b) b.textContent = 'Hesapsız dene · tüm vakalar açık';
+    } catch (e) {}
+  },
+
   // ── Demo mod: hesapsız, sadece demo vakaları açık ──
   enterDemo() {
     this.demo = true; this.ls('vtx-demo', true);
     document.getElementById('login-overlay').classList.remove('open');
     this.updateUI();
     this.ensureRegistration();
-    showToast('🩺 Demo mod · ' + FREE_CASE_KEYS.length + ' demo vaka açık');
+    showToast('🩺 Demo mod · ' + this.demoLabel());
     VTXPopup.schedule(3200);
   },
   exitDemo() {                                       // demo moddan giriş ekranına dön
@@ -7675,6 +7693,7 @@ const VTX = window.VTX = {
     document.getElementById('reg-overlay').classList.add('open');
   },
   async gate() {
+    this.openCampaign();
     this.session = this.ls('vtx-session');
     this.profile = this.ls('vtx-profile');
     this.demo = !this.session && !!this.ls('vtx-demo');
@@ -7781,14 +7800,14 @@ const VTX = window.VTX = {
       if (signed) info.textContent = PASSWORD_LOGIN
         ? this.alphaUserName() + ' · ⭐ ' + (ALPHA ? 'VIP (Alfa)' : 'Tüm vakalar açık')
         : (this.session.user.email || '') + ' · ' + (prem ? '⭐ Premium' : 'Demo');
-      else if (this.demo) info.textContent = '🩺 Demo mod · ' + FREE_CASE_KEYS.length + ' vaka açık';
+      else if (this.demo) info.textContent = '🩺 Demo mod · ' + this.demoLabel();
     }
     const show = (id, v) => { const el = document.getElementById(id); if (el) el.style.display = v ? '' : 'none'; };
     show('vtx-acc-premium', signed && !PASSWORD_LOGIN);
     show('vtx-acc-logout', signed);
     show('vtx-acc-login', !signed && this.demo);
     document.querySelectorAll('.vtx-demo-home').forEach(el => {
-      el.style.display = on && (signed || this.demo) && !prem ? '' : 'none';
+      el.style.display = on && (signed || this.demo) && !prem && !this.openDemo ? '' : 'none';
       el.innerHTML = PASSWORD_LOGIN ? '🩺 Demo mod · ' + FREE_CASE_KEYS.length + ' vaka açık · <b>Tüm vakalar için giriş yap</b>'
         : '🔓 Demo sürüm · ' + FREE_CASE_KEYS.length + ' vaka açık · <b>Premium\'a geç</b>';
     });
@@ -7803,7 +7822,7 @@ document.addEventListener('visibilitychange', () => {
 // Vaka bu kullanıcı için açık mı?
 function isCaseUnlocked(key) {
   if (!VTX.paywallOn()) return true;
-  return FREE_CASE_KEYS.includes(key) || VTX.premium();
+  return FREE_CASE_KEYS.includes(key) || VTX.premium() || VTX.openDemo;
 }
 
 // ── Abonelik (Google Play Billing, cordova-plugin-purchase) ──
@@ -8503,7 +8522,7 @@ const VTXStats = {
   _esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); },
   _on() { return window.top === window.self && !window.__vtxTour && VTX.authOn() && !!VTX.session; },
   // Hesapsız demo oyunu: sadece ücretsiz vakalar, tutorial (iframe) hariç. İsimsiz: kim olduğu kaydedilmez.
-  _demoOn(key) { return window.top === window.self && !window.__vtxTour && VTX.authOn() && !VTX.session && FREE_CASE_KEYS.includes(key); },
+  _demoOn(key) { return window.top === window.self && !window.__vtxTour && VTX.authOn() && !VTX.session && (FREE_CASE_KEYS.includes(key) || VTX.openDemo); },
   _demo(row) {
     const d = { case_key: row.case_key, diagnosis: row.diagnosis, chosen: row.chosen, outcome: row.outcome,
       duration_sec: row.duration_sec, tests: row.tests, test_count: row.test_count, mode: row.mode, app_version: row.app_version, platform: row.platform };
@@ -8941,7 +8960,7 @@ document.addEventListener('visibilitychange', function() {
     <div id="login-error"></div>
     <div id="login-info"></div>
     <div class="lg-or"><span>veya</span></div>
-    <button type="button" id="login-demo" onclick="VTX.enterDemo()">🩺 Demo vakalar<small>Hesapsız dene · ${FREE_CASE_KEYS.length} vaka açık</small></button>
+    <button type="button" id="login-demo" onclick="VTX.enterDemo()">🩺 Demo vakalar<small>Hesapsız dene · ${VTX.openDemo ? 'tüm vakalar' : FREE_CASE_KEYS.length + ' vaka'} açık</small></button>
     ${!OPEN_SIGNUP
       ? '<div class="lg-note">Hesabın yoksa VetTEX ekibinden iste:<br><a href="mailto:vettex.app@gmail.com">vettex.app@gmail.com</a></div>'
       : '<button type="button" class="lg-link" onclick="VTX.toggleUserLogin()">Kullanıcı adıyla giriş</button><div class="lg-note">Sorun mu yaşıyorsun? <a href="mailto:vettex.app@gmail.com">vettex.app@gmail.com</a></div>'}
