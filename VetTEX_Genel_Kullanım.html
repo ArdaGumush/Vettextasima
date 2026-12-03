@@ -4,6 +4,12 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <script>
+// Ayarlar → "Eski tasarım": yeni arayüz katmanları (temel stil, emoji→ikon, UI2, tur) hiç yüklenmez.
+window.__vtxClassic = (function () { try { return localStorage.getItem('vtx-ui2-off') === '1'; } catch (e) { return false; } })();
+function toggleClassicUI() {
+  try { if (window.__vtxClassic) localStorage.removeItem('vtx-ui2-off'); else localStorage.setItem('vtx-ui2-off', '1'); } catch (e) {}
+  location.reload();
+}
 // Tutorial artık uygulamanın içinde, yeni arayüzün üstünde çalışan bir tur (UI2.tour).
 // İlk açılışta tur tamamlanmadıysa giriş ekranları kapandıktan sonra kendiliğinden başlar.
 function replayTutorial() {
@@ -44,6 +50,7 @@ function replayTutorial() {
 </style>
 <script>
 /* ══ İkon seti: icon(ad) → stroke SVG. Emojilerin yerine geçer. ══ */
+if (window.__vtxClassic) { const st = document.getElementById('vtx-tasarim-temel'); if (st) st.disabled = true; }
 (function () {
   const P = {
     anamnez:'<path d="M4 5h16v11H9l-5 4z"/><path d="M8 9h8M8 12h5"/>',
@@ -174,6 +181,7 @@ function replayTutorial() {
     texts.forEach(fixText);
   }
   window.vtxIconScan = scan;
+  if (window.__vtxClassic) return;                  // eski tasarım: emojiler yerinde kalır
   const obs = new MutationObserver(list => {
     for (const m of list) {
       if (m.type === 'characterData') fixText(m.target);
@@ -2990,6 +2998,14 @@ body.ui2 .ra-btn:hover { filter: brightness(.95); }
       </div>
       <div class="settings-row">
         <div class="sr-label">
+          Arayüz
+          <span id="vtx-ui-switch-sub">Yeni tasarım açık · istersen eski tasarıma dönebilirsin</span>
+        </div>
+        <button id="vtx-ui-switch" onclick="toggleClassicUI()" style="padding:8px 14px;background:rgba(0,212,255,0.08);border:1px solid var(--accent-cyan);border-radius:6px;color:var(--accent-cyan);font-family:'JetBrains Mono',monospace;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap">ESKİ TASARIM</button>
+        <script>if (window.__vtxClassic) { document.getElementById('vtx-ui-switch').textContent = 'YENİ TASARIM'; document.getElementById('vtx-ui-switch-sub').textContent = 'Eski tasarım açık · yeni tasarıma geri dön'; }</script>
+      </div>
+      <div class="settings-row">
+        <div class="sr-label">
           Başlangıç Turu 🎓
           <span>Tutorial'ı baştan yeniden oynat</span>
         </div>
@@ -3680,6 +3696,7 @@ const CASES_URL = "https://raw.githubusercontent.com/ArdaGumush/Vettextasima/ref
 const CONFIG_URL = "https://raw.githubusercontent.com/ArdaGumush/Vettextasima/refs/heads/main/vetconfig.json";
 const USG_REPORTS_URL = "https://raw.githubusercontent.com/ArdaGumush/Vettextasima/refs/heads/main/usg-reports.json";
 const EKO_REPORTS_URL = "https://raw.githubusercontent.com/ArdaGumush/Vettextasima/refs/heads/main/eko-reports.json";
+const XRAY_REPORTS_URL = "https://raw.githubusercontent.com/ArdaGumush/Vettextasima/refs/heads/main/xray-reports.json";
 const QUESTIONS_URL = "https://raw.githubusercontent.com/ArdaGumush/Vettextasima/refs/heads/main/questions.json";
 const DIFFERENTIALS_URL = "https://raw.githubusercontent.com/ArdaGumush/Vettextasima/refs/heads/main/differentials.json";
 const SUPABASE_URL = "https://kqixpnxswlpdkfyzshyu.supabase.co";
@@ -3900,6 +3917,7 @@ async function loadCaseData() {
     // USG raporlarını yükle
     try { const ru = await fetch(USG_REPORTS_URL); if (ru.ok) window.USG_REPORTS = Object.assign(await ru.json(), window.USG_REPORTS || {}); } catch(eu) {}
     try { const re = await fetch(EKO_REPORTS_URL); if (re.ok) window.EKO_REPORTS = Object.assign(await re.json(), window.EKO_REPORTS || {}); } catch(ee) {}
+    try { const rx = await fetch(XRAY_REPORTS_URL); if (rx.ok) window.XRAY_REPORTS = Object.assign(await rx.json(), window.XRAY_REPORTS || {}); } catch(ex) {}
     fetch(QUESTIONS_URL).then(r=>r.ok?r.json():{}).then(d=>{window.QUESTIONS=d;}).catch(e=>{window.QUESTIONS={};});
     fetch(DIFFERENTIALS_URL).then(r=>r.ok?r.json():{}).then(d=>{window.DIFFERENTIALS=Object.assign(d||{}, window.DIFFERENTIALS||{});}).catch(e=>{window.DIFFERENTIALS=window.DIFFERENTIALS||{};});
     document.getElementById('splash-status').textContent = "Parametreler dolduruluyor...";
@@ -4680,6 +4698,19 @@ function mobDoImaging(key) {
     } else {
       const _ea = _el.filter(l => !l.startsWith('SONUÇ:') && /:\s*!/.test(l)).map(l => l.replace(/:\s*!\s*/, ': '));
       mobLog('🫀 EKO Raporu', _ea.length ? _ea.map(l => parseMarkdown(l)).join('<br>') : 'Patolojik bulgu işaretlenmedi.');
+    }
+    return;
+  }
+
+  // Direkt röntgen: görüntü yoksa yapılandırılmış radyoloji raporu (USG/EKO gibi)
+  if (key === 'xray_direct' && !(data.imgUrl && data.imgUrl !== 'null') && window.XRAY_REPORTS && window.XRAY_REPORTS[_rk]) {
+    openUSGModal(_rk, null, 'xray');
+    const _xl = String(window.XRAY_REPORTS[_rk]).split('\n').filter(l => l.trim());
+    if (usgShowConclusion) {
+      mobLog('Röntgen Raporu', parseMarkdown((_xl.filter(l => l.startsWith('SONUÇ:')).pop() || '').replace('SONUÇ:', 'Sonuç:')));
+    } else {
+      const _xa = _xl.filter(l => !l.startsWith('SONUÇ:') && /:\s*!/.test(l)).map(l => l.replace(/:\s*!\s*/, ': '));
+      mobLog('Röntgen Raporu', _xa.length ? _xa.map(l => parseMarkdown(l)).join('<br>') : 'Patolojik bulgu işaretlenmedi.');
     }
     return;
   }
@@ -7114,11 +7145,11 @@ function askAnamnezQ(qId, catId, subId) {
 
 
 function openUSGModal(caseKey, imgUrl, kind) {
-  const isEko = kind === 'eko';
-  const report = ((isEko ? window.EKO_REPORTS : window.USG_REPORTS) || {})[caseKey] || null;
+  const isEko = kind === 'eko', isX = kind === 'xray';
+  const report = ((isEko ? window.EKO_REPORTS : isX ? window.XRAY_REPORTS : window.USG_REPORTS) || {})[caseKey] || null;
   if (!report) return false;
   const _badge = document.getElementById('usg-modal-badge');
-  if (_badge) _badge.textContent = isEko ? 'EKOKARDİYOGRAFİ' : 'ABDOMİNAL USG';
+  if (_badge) _badge.textContent = isEko ? 'EKOKARDİYOGRAFİ' : isX ? 'DİREKT RADYOGRAFİ' : 'ABDOMİNAL USG';
 
   // Hasta bilgileri
   const c = currentCase;
@@ -7127,12 +7158,12 @@ function openUSGModal(caseKey, imgUrl, kind) {
     <div style="display:flex;gap:6px"><span style="color:#5a6a7a;font-weight:600;min-width:70px">Hasta</span><span style="color:#1a2a3a;font-weight:500">${c.anamnez?.name?.replace(/\*\*/g,'').split('|')[0].replace('İsim:','').trim()}</span></div>
     <div style="display:flex;gap:6px"><span style="color:#5a6a7a;font-weight:600;min-width:70px">Tür / Irk</span><span style="color:#1a2a3a;font-weight:500">${c.species} / ${c.anamnez?.name?.replace(/\*\*/g,'').split('|')[1]?.replace('Irk:','').trim()||''}</span></div>
     <div style="display:flex;gap:6px"><span style="color:#5a6a7a;font-weight:600;min-width:70px">Vaka No</span><span style="color:#1a2a3a;font-weight:500">${c.caseId}</span></div>
-    <div style="display:flex;gap:6px"><span style="color:#5a6a7a;font-weight:600;min-width:70px">İnceleme</span><span style="color:#1a2a3a;font-weight:500">${isEko ? 'Transtorasik Ekokardiyografi' : 'Tam Abdominal USG'}</span></div>
+    <div style="display:flex;gap:6px"><span style="color:#5a6a7a;font-weight:600;min-width:70px">İnceleme</span><span style="color:#1a2a3a;font-weight:500">${isEko ? 'Transtorasik Ekokardiyografi' : isX ? 'Direkt Röntgen (LL + VD)' : 'Tam Abdominal USG'}</span></div>
   `;
 
   // Rapor içeriği
   const lines = report.split('\n');
-  let html = '<div style="font-size:10px;font-weight:800;letter-spacing:2px;color:#1a3a5c;text-transform:uppercase;margin-bottom:10px;padding-bottom:4px;border-bottom:2px solid #1a3a5c">' + (isEko ? 'Ekokardiyografi Bulguları' : 'Ultrasonografi Bulguları') + '</div>';
+  let html = '<div style="font-size:10px;font-weight:800;letter-spacing:2px;color:#1a3a5c;text-transform:uppercase;margin-bottom:10px;padding-bottom:4px;border-bottom:2px solid #1a3a5c">' + (isEko ? 'Ekokardiyografi Bulguları' : isX ? 'Radyografi Bulguları' : 'Ultrasonografi Bulguları') + '</div>';
   let sonuc = '';
 
   lines.forEach(line => {
@@ -7147,10 +7178,10 @@ function openUSGModal(caseKey, imgUrl, kind) {
     let bulgu = colonIdx > -1 ? line.substring(colonIdx+1).trim() : line;
     let isAnormal;
     // EKO raporunda anormal satırlar "!" ile işaretli; USG'de cümle bazlı otomatik tespit
-    if (isEko) { isAnormal = bulgu.startsWith('!'); bulgu = bulgu.replace(/^!\s*/, ''); }
+    if (isEko || isX) { isAnormal = bulgu.startsWith('!'); bulgu = bulgu.replace(/^!\s*/, ''); }
     else isAnormal = usgLineAbnormal(line);
     // Sonuç kapalıyken öğrenci bulguları kendisi okuyup not alabilsin diye her satırda ✏️ var
-    const pen = organ ? notePenHTML((isEko ? 'EKO — ' : 'USG — ') + organ, bulgu) : '';
+    const pen = organ && organ !== 'TEKNİK' ? notePenHTML((isEko ? 'EKO — ' : isX ? 'Röntgen — ' : 'USG — ') + organ, bulgu) : '';
     if (isAnormal) {
       html += `<div class="usg-row" data-organ="${organ}" style="font-size:12.5px;line-height:1.75;margin-bottom:5px;display:flex;background:#fdf5f5;border-left:3px solid #c0392b;padding:4px 8px;border-radius:0 4px 4px 0"><span style="font-weight:700;color:#c0392b;flex-shrink:0">${organ}:&nbsp;${pen}</span><span style="color:#2a3a4a">${bulgu}</span></div>`;
     } else {
@@ -7159,7 +7190,7 @@ function openUSGModal(caseKey, imgUrl, kind) {
   });
 
   if (sonuc && !usgShowConclusion) {
-    html += `<div id="usg-sonuc-hidden" style="margin-top:14px;padding:10px 14px;border:1px dashed #b0c0d0;border-radius:4px;font-size:11.5px;color:#5a6a7a;line-height:1.6">🔒 ${isEko ? 'Kardiyoloji' : 'Radyoloji'} sonucu gizli: bulguları kendin yorumla. <span style="opacity:.8">(Ayarlar → USG / EKO Rapor Sonucu)</span></div>`;
+    html += `<div id="usg-sonuc-hidden" style="margin-top:14px;padding:10px 14px;border:1px dashed #b0c0d0;border-radius:4px;font-size:11.5px;color:#5a6a7a;line-height:1.6">🔒 ${isEko ? 'Kardiyoloji' : 'Radyoloji'} sonucu gizli: bulguları kendin yorumla. <span style="opacity:.8">(Ayarlar → USG / EKO / Röntgen yardımı)</span></div>`;
   } else if (sonuc) {
     html += `<div id="usg-sonuc-box" style="background:#edf2f7;border:1px solid #c0d0e0;border-left:4px solid #1a3a5c;border-radius:0 4px 4px 0;padding:12px 16px;margin-top:14px">
       <div style="font-size:10px;font-weight:800;letter-spacing:2px;color:#1a3a5c;text-transform:uppercase;margin-bottom:6px;display:flex;align-items:center;justify-content:space-between">${isEko ? 'Kardiyoloji Sonucu' : 'Radyoloji Sonucu'} ${notePenHTML(isEko ? 'EKO Raporu' : 'USG Raporu', sonuc)}</div>
@@ -9101,7 +9132,7 @@ window.__vtxBack = function (opts) {
    çağırır; puanlama, kredi, acil mod, kit kuralları, Supabase onlarda kalır.
 ═══════════════════════════════════════════════════════════════════ */
 (function () {
-  if (window.top !== window.self) return;           // tutorial (iframe) eski arayüzle çalışır
+  if (window.top !== window.self || window.__vtxClassic) return;   // tutorial (iframe) ve "eski tasarım" eski arayüzle çalışır
   const U = window.UI2 = { on: false, recs: [], anamLog: [], seq: 0, ctx: null, ctxKit: null, sheet: null };
   const $ = id => document.getElementById(id);
   const esc = s => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
