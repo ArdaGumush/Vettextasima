@@ -9968,7 +9968,7 @@ window.__vtxBack = function (opts) {
   function steps() {
     return [
       { sec: 'Tanışma', title: 'VetTEX\'e hoş geldin', btn: 'Başlayalım',
-        text: 'Bu kısa turda yeni arayüzü tanıyacak ve bir köpek hastayı baştan sona birlikte çözeceğiz. Yaklaşık 5 dakika sürer; vurgulanan yerlere dokunarak ilerlersin.' },
+        text: 'Bu kısa turda yeni arayüzü tanıyacak ve bir köpek hastayı baştan sona birlikte çözeceğiz. Yaklaşık 5 dakika sürer; vurgulanan yerlere dokunarak ilerlersin.' + (mand ? '' : ' İstersen sağ üstten turu atlayabilirsin.') },
       { t: '.u2-menu', title: 'Oyun ayarları', text: 'Serbest çalışma belirli hastalık listeleriyle çalışmanı sağlar. Acil modda bazı hastalar acil gelir ve 5 işlem hakkın olur. Ekonomi modunda her tetkik bütçeden düşer. USG / EKO yardımı raporların sonunda uzman yorumunu gösterir. Bu turda acil mod ve ekonomi kapalı.' },
       { t: '#u2-nav', title: 'Alt menü ve tema', text: 'Karnem kendi sonuçlarını gösterir; Ayarlar\'da ses ve profil seçenekleri var, bu turu da oradan yeniden izleyebilirsin. Sağ üstteki ay ikonu karanlık moda geçirir.' },
       { t: '.u2-hero', title: 'Klinik mod', text: 'Asıl oyun burada: kliniğe rastgele bir hasta gelir, her adım senin. Klinik moda dokun.', act: () => ($('mob-species-screen') || {}).offsetParent !== null || inCase() },
@@ -10224,7 +10224,9 @@ window.__vtxBack = function (opts) {
       if (!ready()) return;
       clearInterval(waitT);
       let wasDone = '1'; try { wasDone = localStorage.getItem(DONE_KEY); } catch (e) {}
-      S = true; mand = !force || wasDone !== '1'; list = steps(); i = 0; lastEl = null; advancing = false;
+      // Zorunlu tur sadece uygulamada (Android); web'de her zaman "Turu bitir" var
+      const _native = !!(window.VTX && VTX.isNative && VTX.isNative());
+      S = true; mand = _native && (!force || wasDone !== '1'); list = steps(); i = 0; lastEl = null; advancing = false;
       setup(); build(); tick();
       timer = setInterval(tick, 120);
       addEventListener('resize', () => S && tick());
