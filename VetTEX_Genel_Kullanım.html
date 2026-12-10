@@ -9545,7 +9545,7 @@ window.__vtxBack = function (opts) {
   }
   function imgBody(r) {
     let h = '';
-    if (r.kind === 'usg' || r.kind === 'eko') {
+    if (r.kind === 'usg' || r.kind === 'eko' || r.kind === 'xray') {
       const d = document.createElement('div'); d.innerHTML = r.raw;
       const lines = d.innerHTML.split(/<br\s*\/?>/i).map(x => x.trim()).filter(Boolean);
       h += lines.length && !/Patolojik bulgu işaretlenmedi/.test(r.raw)
@@ -9556,6 +9556,7 @@ window.__vtxBack = function (opts) {
     return `<div>${r.raw}</div>`;
   }
   U.openReport = function (kind, rk) {
+    if (kind === 'xray') { openUSGModal(rk, null, 'xray'); return; }
     const c = C(); const data = c && c.imaging && c.imaging[kind === 'eko' ? 'echo' : 'usg'];
     const img = data && data.imgUrl && data.imgUrl !== 'null' ? data.imgUrl : null;
     openUSGModal(rk, img, kind === 'eko' ? 'eko' : undefined);
@@ -9576,7 +9577,7 @@ window.__vtxBack = function (opts) {
       r = addRec('kit', t.replace(/^Doğrulama — /i, 'Doğrulama: '), kitBody, { res, kitId, raw: html });
     }
     else if (cat === 'goruntu') {
-      const kind = /usg/i.test(title) ? 'usg' : /eko/i.test(title) ? 'eko' : 'img';
+      const kind = /usg/i.test(title) ? 'usg' : /eko/i.test(title) ? 'eko' : /^r[öo]ntgen raporu/i.test(plain(title)) ? 'xray' : 'img';
       const c = C() || {};
       r = addRec('goruntu', t, imgBody, { kind, raw: html, rk: c._realKey || (typeof currentCaseKey !== 'undefined' ? currentCaseKey : '') });
     }
@@ -9927,6 +9928,7 @@ window.__vtxBack = function (opts) {
   const railMode = () => B().contains('u2-dk-rail') && window.innerWidth < 1024;
   const railOpen = () => B().contains('u2-rail-open');
   const modalOpen = () => ($('modal-overlay') || {}).classList?.contains('open');
+  const usgOpen = () => (($('usg-modal-overlay') || {}).style || {}).display === 'flex';
   const resultOpen = () => ($('result-overlay') || {}).classList?.contains('open');
   const recOf = (cat, re) => U.recs.find(r => r.cat === cat && (!re || re.test(r.title)));
   const recEl = (cat, re) => { const r = recOf(cat, re); return r ? $('u2-' + r.id) : null; };
@@ -10018,10 +10020,10 @@ window.__vtxBack = function (opts) {
       ...openCat('goruntu', 'Görüntüleme', 'Karına röntgenle bakalım.', 'Görüntüleme'),
       { t: () => (U._img === 'xray_direct' ? vis('#u2-sh-foot .u2-btn[onclick*="runImg"]') : vis('#u2-sh-body .u2-opt[onclick*="xray_direct"]')), title: 'Direkt röntgen', needCase: 1,
         rec: () => (modalOpen() ? null : inSheet('goruntu')()),
-        text: 'Direkt röntgeni seç, sonra "Çek"e dokun. BT ve MR gibi pahalı yöntemler genel muayeneden önce kilitlidir.', act: () => modalOpen() },
-      { t: () => vis('#modal-content button[onclick*="mobUnlockPanel"]') || vis('#modal-box .modal-close'), title: 'Önce sen yorumla', needCase: 1,
-        text: 'Görüntüyü kendin yorumladıktan sonra raporun kilidini açarsın; rapor dosyana da eklenir. Kilidi aç, sonra pencereyi kapat.',
-        act: () => !!recOf('goruntu') && !modalOpen() },
+        text: 'Direkt röntgeni seç, sonra "Çek"e dokun. BT ve MR gibi pahalı yöntemler genel muayeneden önce kilitlidir.', act: () => modalOpen() || usgOpen() },
+      { t: () => vis('#modal-content button[onclick*="mobUnlockPanel"]') || vis('#modal-box .modal-close') || vis('#usg-modal-overlay button[onclick^="closeUSGModal"]'), title: 'Önce sen yorumla', needCase: 1,
+        get text() { return usgOpen() ? 'Bu vakada görüntü yerine radyoloji raporu geldi. Bulguları oku; rapor dosyana da eklendi, oradan tekrar açabilirsin. Okuyunca pencereyi kapat.' : 'Görüntüyü kendin yorumladıktan sonra raporun kilidini açarsın; rapor dosyana da eklenir. Kilidi aç, sonra pencereyi kapat.'; },
+        act: () => !!recOf('goruntu') && !modalOpen() && !usgOpen() },
 
       ...openCat('kit', 'Hızlı kit', 'Şüphelendiğin hastalık için hasta başı test yapalım.', 'Hızlı kit'),
       { t: '#u2-sh-body .u2-seg button[onclick*="\'stool\'"]', title: 'Örnek türü', needCase: 1, rec: inSheet('kit'),
@@ -10128,7 +10130,7 @@ window.__vtxBack = function (opts) {
       const r = st.rec();
       if (r && r.el) { el = r.el; warn = r.text; }
     }
-    if (el && el !== lastEl) { lastEl = el; if (!onScreen(el) || el.getBoundingClientRect().top < 0) try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
+    if (el && el !== lastEl) { lastEl = el; const rb = el.getBoundingClientRect(); if (!onScreen(el) || rb.top < 0 || (rb.bottom > innerHeight - 90 && rb.height < innerHeight * 0.5)) try { el.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) {} }
     const key = i + '|' + warn;
     if (card.dataset.k !== key) renderCard(st, warn);
     const W = innerWidth, H = innerHeight;
