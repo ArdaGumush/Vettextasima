@@ -2887,7 +2887,7 @@ body.ui2 .ra-btn:hover { filter: brightness(.95); }
       <div class="settings-row">
         <div class="sr-label">
           Acil Vaka Modu
-          <span>Aktifken vakalarda %10 ihtimalle acil senaryo tetiklenir</span>
+          <span>Aktifken kriz vakaları (üretral obstrüksiyon, herni, HCM, astım) %75 ihtimalle krizde gelir; önce hastayı stabilize edersin</span>
         </div>
         <label class="toggle-switch">
           <input type="checkbox" id="settings-emergency-toggle" onchange="onSettingsEmergencyToggle(this.checked)">
@@ -3912,7 +3912,8 @@ async function loadCaseData() {
     try { const r2 = await fetch(CASES_URL2); if (r2.ok) { data2 = await r2.json(); }} catch(e2) {}
     let data3 = {};
     try { const r3 = await fetch(CASES_URL3); if (r3.ok) { data3 = await r3.json(); }} catch(e3) {}
-    CASE_DATA = { ...data1, ...data2, ...data3 };
+    // Sunucudan önce gelmiş vakalar (kampanya/abonelik) yerel dosyalarla ezilmesin
+    CASE_DATA = { ...data1, ...data2, ...data3, ...CASE_DATA };
     if (window.VTX) VTX.applyCasesCache();
     // USG raporlarını yükle
     try { const ru = await fetch(USG_REPORTS_URL); if (ru.ok) window.USG_REPORTS = Object.assign(await ru.json(), window.USG_REPORTS || {}); } catch(eu) {}
@@ -3960,7 +3961,7 @@ function toggleEmergencyMode() {
   // Ayarlar sayfasındaki toggle'ı da senkronize et
   const settingsChk = document.getElementById('settings-emergency-toggle');
   if (settingsChk) settingsChk.checked = emergencyModeEnabled;
-  showToast(emergencyModeEnabled ? '🚨 Acil Mod AKTİF — %10 ihtimalle acil vaka gelecek' : '✓ Acil Mod kapatıldı');
+  showToast(emergencyModeEnabled ? '🚨 Acil Mod AKTİF — kriz vakaları %75 ihtimalle krizde gelecek' : '✓ Acil Mod kapatıldı');
 }
 
 function checkEmergency(caseKey) {
@@ -4363,6 +4364,7 @@ function mobStartCase(speciesFilter) {
 // ── Vaka Dosyası: mobilde açılan tüm sonuçların geçmişi ──
 let mobCaseFile = [];
 function mobLog(title, html) {
+  if (window.VTXForget) VTXForget.tick();
   mobCaseFile.push({ title, html, t: new Date().toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' }) });
 }
 function mobOpenCaseFile() {
@@ -5736,7 +5738,7 @@ function startCase(caseKey) {
   deactivateEmergency();
   // Klinik modda: isEmergency vakası %10 ihtimalle acil olur
   // Normal modda: asla acil olmaz (kontrollü öğrenme)
-  const rollEmergency = currentCase.isEmergency && emergencyModeEnabled && (Math.random() < 0.10);
+  const rollEmergency = false; // eski 5 aksiyonlu acil mod kaldırıldı; yerini kriz/stabilizasyon modu aldı (VTXKriz)
   if (rollEmergency) {
     activateEmergency();
     addMonitorEntry('danger', '🚨 ACİL VAKA',
@@ -5753,6 +5755,9 @@ function startCase(caseKey) {
   // Teşhis sonuç önbelleğini temizle
   const dh = document.getElementById('diagnosis-result-html');
   if (dh) dh.innerHTML = '';
+  // Unutkan sahip zarı + acil mod (kriz) zarı
+  if (window.VTXForget) VTXForget.start();
+  if (window.VTXKriz) VTXKriz.maybeStart();
 }
 
 function updateTimer() {
@@ -5786,6 +5791,7 @@ function askAnamnez(key) {
 
   btn.classList.add('asked');
   st.textContent = '✓';
+  if (window.VTXForget) VTXForget.tick();
 
   let rawText = currentCase.anamnez[key];
   // Şikayet array ise (henüz seçilmemişse) rastgele birini seç
@@ -6495,7 +6501,7 @@ function kitRoll(caseData, kitId) {
   const acc = KIT_ACCURACY[kitId];
   // Tutorial içinde (iframe) sonuçlar hep doğru
   const noRandom = !acc || window.top !== window.self || window.__vtxNoKitError;
-  const vaccinated = /lepto/i.test(String(((caseData || {}).anamnez || {}).vaccine || ''));
+  const vaccinated = /lepto/i.test(String((caseData || {})._vaccineReal || ((caseData || {}).anamnez || {}).vaccine || ''));
   const items = truth.items.map(it => {
     const a = acc && (acc.items ? acc.items[it.name] : acc);
     let pos = it.pos, flipped = false, why = '';
@@ -6931,6 +6937,7 @@ function addPensToTables(root, src) {
 // MONITOR
 // ═══════════════════════════════════════════════════════════════
 function addMonitorEntry(type, label, content, noteText) {
+  if (window.VTXForget) VTXForget.tick();
   SoundSystem.playClick();
   const output = document.getElementById('monitor-output');
   // Remove empty state
@@ -7120,7 +7127,9 @@ function askAnamnezQ(qId, catId, subId) {
       answer = ifSym;
     }
   }
+  if (window.VTXForget) answer = VTXForget.filter(qId, catId, answer);
   window._aqAnswered[qId] = answer;
+  if (window.VTXForget) VTXForget.tick();
   const items = document.querySelectorAll('.aq-q-item');
   items.forEach(item => {
     if (item.getAttribute('onclick') && item.getAttribute('onclick').includes("'" + qId + "'")) {
@@ -8468,6 +8477,7 @@ function openResultScreen(correct, selected, realDisease) {
   var diagInfo=correct?selected:realDisease;
   var bHtml='<div class="rb-sec"><div class="rb-sec-title g">KULLANILAN TEKNİKLER</div>'+buildTetkikChips(usedTetkikLog)+'</div>';
   bHtml+=kitReviewHTML();
+  bHtml+=(window.VTXKriz?VTXKriz.reviewHTML():'')+(window.VTXForget?VTXForget.reviewHTML():'');
   bHtml+='<div class="rb-sec"><div class="rb-sec-title">'+(correct?'TANI BİLGİSİ':'DOĞRU TANI BİLGİSİ')+'</div><div style="padding:10px 14px;background:rgba(46,204,113,.06);border:1px solid rgba(46,204,113,.2);border-radius:8px;font-size:11px;color:var(--text-secondary);line-height:1.9"><div><span style="color:var(--text-muted)">Etken:</span> <strong style="color:var(--text-primary)">'+diagInfo.etken+'</strong></div><div style="margin-top:3px"><span style="color:var(--text-muted)">Semptomlar:</span> '+diagInfo.symptoms+'</div></div></div>';
   var _tz = (currentCase || mobCurrentCase || {}).tuzak;
   if (_tz && _tz.metin) {
@@ -9078,6 +9088,7 @@ window.__vtxBack = function (opts) {
   const shown = id => { const el = document.getElementById(id); return !!el && getComputedStyle(el).display !== 'none'; };
   const isOpen = id => { const el = document.getElementById(id); return !!el && el.classList.contains('open'); };
   try {
+    if (window.VTXKriz && VTXKriz.isOpen()) { return true; }   // kriz ekranında geri tuşu kapalı
     if (shown('usg-modal-overlay'))     { closeUSGModal(); return true; }
     if (shown('anamnez-modal-overlay')) { closeAnamnezModal(); return true; }
     if (isOpen('modal-overlay'))        { closeModal(); return true; }
@@ -9493,6 +9504,8 @@ window.__vtxBack = function (opts) {
   const LAB_RE = /hemogram|biyokimya|hormon/i;
   function catOf(title) {
     const t = plain(title).toLocaleLowerCase('tr-TR');
+    if (/^sahip hatırladı/.test(t)) return 'spesifik';
+    if (/^kriz özeti/.test(t)) return 'muayene';
     if (/doğrulama/.test(t)) return 'kit';
     if (U.ctx === 'kit') return 'kit';
     if (LAB_RE.test(t)) return 'lab';
@@ -9683,7 +9696,7 @@ window.__vtxBack = function (opts) {
     const el = $(id);
     if (el && !el.classList.contains('open')) mobToggleAccordion(id);
     if (key === 'complaint') { try { complaintAsked = true; } catch (e) {} }
-    if (!U.anamLog.some(e => e.t === 'gen' && e.key === key)) U.anamLog.push({ t: 'gen', key });
+    if (!U.anamLog.some(e => e.t === 'gen' && e.key === key)) { U.anamLog.push({ t: 'gen', key }); if (window.VTXForget) VTXForget.tick(); }
     anamRec('gen'); renderFile(); renderDock(); renderTop(); shAnamnez(true);
   };
   U.askQ = function (qId, catId, subId) {
@@ -9908,6 +9921,855 @@ window.__vtxBack = function (opts) {
   document.addEventListener('DOMContentLoaded', () => {
     try { hook(); enable(); } catch (e) { console.error('[UI2] başlatılamadı', e); }
   });
+})();
+</script>
+<template id="vtx-kriz-tpl">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,400..800&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
+<style>
+/* VOICE: klinik, sakin; VetTEX'in kendi uygulama ekranı
+   IDEA: yoğun bakım monitörü + VetTEX hasta dosyası
+   PICTURE: çerçeveli hasta başı monitörü (EKG yeşil, solunum sarı, alarm bandı)
+   COLOUR and TYPE: VetTEX UI2 tokenları (kâğıt, scrub mavisi, iyot), Archivo condensed + IBM Plex Mono
+   LAYOUT: telefonda üst başlık, kaydırılan dosya, alt işlem paneli; geniş ekranda panel sağda */
+:root{color-scheme:light dark;
+--paper:light-dark(#EEF1F0,#0F1517);--surface:light-dark(#FFFFFF,#172124);--ink:light-dark(#1D2A2C,#E4ECEE);--ink-2:light-dark(#34474A,#C2CDD0);--muted:light-dark(#566567,#8C9DA1);
+--rule:light-dark(#C9D1CF,#2A373B);--rule-soft:light-dark(#E6EAE9,#223034);--field:light-dark(#AEB9B7,#3B4A4E);--hover:light-dark(#F3F6F5,#1F2C30);
+--scrub:light-dark(#2D5C7F,#3E7CAE);--scrub-t:light-dark(#DCE7EF,#17303F);--iod:light-dark(#A6461A,#E0794A);--iod-d:light-dark(#7A2F0E,#F2A27C);--iod-t:light-dark(#F7E4DA,#3A2216);
+--ok:light-dark(#2F6B45,#4FB57A);--ok-t:light-dark(#DDEDE2,#16301F);--red:light-dark(#B3262E,#E5605F);
+--c-an:light-dark(#2D5C7F,#7FB2DA);--t-an:light-dark(#DCE7EF,#17303F);--c-mu:light-dark(#2F6B45,#6CC08E);--t-mu:light-dark(#DDEDE2,#16301F);
+--c-il:light-dark(#46525C,#A9B6C0);--t-il:light-dark(#E3E7EA,#243036);--c-lab:light-dark(#6A3F8C,#B58BD8);--t-lab:light-dark(#ECE3F3,#2A2036);
+--c-go:light-dark(#1D6A75,#5FC0CC);--t-go:light-dark(#D9ECEE,#12303A);--c-kit:light-dark(#A6461A,#E0875A);--t-kit:light-dark(#F7E4DA,#3A2216);
+--f:'Archivo',system-ui,sans-serif;--m:'IBM Plex Mono',ui-monospace,monospace}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font:inherit;color:inherit}
+svg.vi{width:1.05em;height:1.05em;vertical-align:-.16em;flex-shrink:0;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div id="app" style="height:100%;display:flex;flex-direction:column">
+
+<style>
+.top{display:flex;align-items:center;gap:6px;padding:4px 6px;background:var(--surface);border-bottom:1px solid var(--rule);flex-shrink:0}
+.ib{width:42px;height:42px;flex-shrink:0;display:grid;place-items:center;background:none;border:0;border-radius:8px;cursor:pointer}
+.ib:hover{background:var(--hover)}.ib svg{width:21px;height:21px}.ib[aria-pressed=true]{color:var(--scrub)}
+.pt{flex:1;display:flex;align-items:baseline;gap:8px;overflow:hidden;white-space:nowrap}
+.pn{font-stretch:72%;font-weight:800;font-size:21px;line-height:1.1;flex-shrink:0}@media(max-width:440px){.ps{display:none}}.ps{font-size:12.5px;color:var(--muted);overflow:hidden;text-overflow:ellipsis}
+.kz{display:inline-flex;align-items:center;height:24px;padding:0 9px;border-radius:12px;font-size:12.5px;font-weight:700;background:var(--red);color:#fff;animation:blink 1.6s ease-in-out infinite;flex-shrink:0}
+.kz.ok{background:var(--ok);animation:none}.kz.ex{background:var(--ink);color:var(--paper);animation:none}
+.tm{font:600 12.5px var(--m);color:var(--scrub);background:var(--scrub-t);border-radius:12px;padding:3px 8px;flex-shrink:0}
+@keyframes blink{50%{opacity:.6}}
+.body{flex:1;min-height:0;display:flex;flex-direction:column}
+.file{flex:1;min-height:0;overflow-y:auto;padding:8px 10px 6px;display:flex;flex-direction:column;gap:8px}
+.col{display:flex;flex-direction:column;gap:8px;max-width:640px;width:100%;margin:0 auto}
+.side{display:none}
+@media(min-width:900px){.body{flex-direction:row}.file{flex:0 0 min(46vw,560px);padding:14px}.side{display:flex;flex-direction:column;flex:1;min-width:0;overflow-y:auto;padding:14px;border-left:1px solid var(--rule)}.last{display:none!important}}
+</style>
+<header class="top">
+  <button class="ib" type="button" id="pick" aria-label="Vaka seç"><svg class="vi" viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg></button>
+  <div class="pt"><span class="pn" id="pn"></span><span class="ps" id="ps"></span></div>
+  <span class="kz" id="kz">KRİZ</span><span class="tm" id="clock">0 dk</span>
+  <button class="ib" type="button" id="snd" aria-pressed="false" aria-label="Monitör sesi"><svg class="vi" viewBox="0 0 24 24"><path d="M4 9.5h3.5L12 6v12l-4.5-3.5H4z"/><path id="sndW" d="M16 9l5 6M21 9l-5 6"/></svg></button>
+  <button class="ib" type="button" id="rst" aria-label="Baştan başla"><svg class="vi" viewBox="0 0 24 24"><path d="M20 11.5a8 8 0 1 0-2.4 5.7"/><path d="M20 4.5v7h-7"/></svg></button>
+</header>
+
+<div class="body">
+<main class="file"><div class="col">
+
+<style>
+.dev{background:#1E2326;border-radius:14px;padding:6px;box-shadow:0 1px 0 rgba(255,255,255,.08) inset,0 6px 16px rgba(0,0,0,.2)}
+.scr{background:#020504;border-radius:9px;overflow:hidden;font-family:var(--m);color:#CFE;border:1px solid #000}
+.sb{display:flex;align-items:center;gap:8px;padding:3px 8px;background:#0B1412;font-size:11px;color:#8FB3A8}
+.sb b{color:#E8F3EF;font-weight:600}.sb .r{margin-left:auto}
+.al{display:flex;align-items:center;padding:2px 8px;font-size:12px;font-weight:600;min-height:21px;color:#6F8C83}
+.al.hi{background:#C3141B;color:#fff;animation:blink 1s steps(2) infinite}.al.md{background:#C99A0E;color:#111}
+.ch{display:grid;grid-template-columns:minmax(0,1fr) 100px;border-top:1px solid #0E1A17}
+.wv{position:relative;height:clamp(40px,calc((100dvh - 590px)/2),120px)}.wv canvas{position:absolute;inset:0;width:100%;height:100%}
+.wv .lb{position:absolute;left:6px;top:2px;font-size:10.5px;z-index:1}
+.wv .na{position:absolute;inset:0;display:grid;place-items:center;font-size:11.5px;color:#5A6F69}
+.nb{border-left:1px solid #0E1A17;padding:2px 7px;display:flex;flex-direction:column;justify-content:space-between}
+.nb .t{display:flex;justify-content:space-between;font-size:10.5px}.nb .lim{font-size:10px;text-align:right;line-height:1.1;opacity:.8}
+.nb .v{font-size:34px;font-weight:600;line-height:1;text-align:right;font-variant-numeric:tabular-nums}
+.g{color:#38F27A}.y{color:#F6E05E}.nb.alarm .v{color:#FF4D4D}
+.hrt{display:inline-block;width:8px;height:8px;opacity:.2;margin-right:3px}.hrt.on{opacity:1}
+.ft{display:flex;gap:10px;padding:3px 8px;font-size:10.5px;color:#6F8C83;border-top:1px solid #0E1A17;white-space:nowrap;overflow:hidden}
+.ft .r{margin-left:auto;color:#9FC2B6}@media(max-width:440px){#ftS{display:none}}
+</style>
+<section class="dev" aria-label="Hasta başı monitörü">
+  <div class="scr">
+    <div class="sb"><span>YATAK 2</span><b id="mName"></b><span>KEDİ</span><span class="r" id="mClock">14:32</span></div>
+    <div class="al" id="alarm">Alarm yok</div>
+    <div class="ch">
+      <div class="wv"><span class="lb g">II ×1.0</span><canvas id="cE"></canvas><div class="na" id="naE">ELEKTROT BAĞLI DEĞİL</div></div>
+      <div class="nb g" id="nbHR"><div class="t"><span id="hrLbl">NABIZ</span><span class="lim">220<br>140</span></div><div class="v"><svg class="hrt" id="hrt" viewBox="0 0 24 24" fill="#38F27A" stroke="none"><path d="M12 20s-7.5-4.6-7.5-10.3A4.2 4.2 0 0 1 12 7.2a4.2 4.2 0 0 1 7.5 2.5C19.5 15.4 12 20 12 20z"/></svg><span id="hr">—</span></div></div>
+    </div>
+    <div class="ch">
+      <div class="wv"><span class="lb y">RESP</span><canvas id="cR"></canvas><div class="na" id="naR">ELEKTROT BAĞLI DEĞİL</div></div>
+      <div class="nb y" id="nbRR"><div class="t"><span id="rrLbl">SOLUNUM</span><span class="lim">40<br>16</span></div><div class="v"><span id="rr">—</span></div></div>
+    </div>
+    <div class="ft"><span id="ftE">EKG: kapalı</span><span id="ftS">Ses: kapalı</span><span class="r" id="trend"></span></div>
+  </div>
+</section>
+
+<style>
+.obs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+.ob{background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:5px 9px;line-height:1.25}
+.ob .k{font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between}
+.ob .v{font-size:13.5px;font-weight:650;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ob.bad{border-color:color-mix(in srgb,var(--red) 45%,var(--rule))}.ob.bad .v{color:var(--red)}.ob.warn .v{color:var(--iod)}.ob.good .v{color:var(--ok)}
+.ob.fl{animation:obf 1.4s ease-out}@keyframes obf{0%{background:var(--scrub-t)}100%{background:var(--surface)}}
+.strip{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:6px 6px 6px 10px;min-height:44px;width:100%;text-align:left;cursor:pointer}
+.strip .x{flex:1;font-size:13.5px;line-height:1.3;overflow:hidden}.strip .x b{font-weight:700}.strip .x small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.strip .more{font-size:12.5px;font-weight:700;color:var(--scrub);flex-shrink:0;padding:0 4px}
+.last{border-left:3px solid var(--scrub)}.last.w{border-left-color:var(--iod)}.last.g{border-left-color:var(--ok)}.last.l{border-left-color:var(--c-lab)}
+.last .x{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal}
+.last.new{animation:rf 1.2s ease-out}@keyframes rf{0%{box-shadow:0 0 0 3px var(--scrub-t)}100%{box-shadow:none}}
+.pumpbar{cursor:default}
+.drop{color:var(--scrub);animation:drip 1.4s ease-in infinite;width:18px;height:18px}@keyframes drip{0%{transform:translateY(-3px);opacity:.3}60%{opacity:1}100%{transform:translateY(3px);opacity:.2}}
+.stop{display:inline-flex;align-items:center;min-height:36px;padding:0 12px;border-radius:7px;border:0;background:var(--iod-t);color:var(--iod-d);font-weight:700;cursor:pointer;flex-shrink:0}
+.lc{font:600 12px var(--m);background:var(--t-lab);color:var(--c-lab);border-radius:12px;padding:3px 9px;flex-shrink:0}
+.chip{width:28px;height:28px;border-radius:8px;display:grid;place-items:center;background:var(--t);color:var(--c);flex-shrink:0}.chip svg{width:17px;height:17px}
+.empty{font-size:13.5px;color:var(--muted);margin:0}
+</style>
+<style>
+.goals{display:flex;align-items:center;gap:5px;flex-wrap:nowrap;overflow:hidden;background:var(--surface);border:1px dashed var(--field);border-radius:8px;padding:6px 8px;min-height:40px;width:100%;cursor:pointer;text-align:left}
+.goals>b{font-size:12px;color:var(--muted);font-weight:700;margin-right:2px}
+.gl{white-space:nowrap;display:inline-flex;align-items:center;gap:4px;font-size:12.5px;font-weight:600;padding:2px 8px;border-radius:11px;background:var(--rule-soft);color:var(--ink-2)}
+.gl i{width:8px;height:8px;border-radius:50%;background:var(--field);font-style:normal}
+.gl.ok{background:var(--ok-t);color:var(--ok)}.gl.ok i{background:var(--ok)}.gl.no{background:var(--iod-t);color:var(--iod-d)}.gl.no i{background:var(--iod)}
+.fx{color:var(--red);font-weight:650;text-decoration:underline dotted 1.5px;text-underline-offset:3px;cursor:pointer;border-radius:4px;padding:0 2px}
+.fx:hover{background:var(--iod-t)}.rec.g,.strip.g{color:var(--ink)}.gh2{font-size:12.5px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+</style><style id="fxs"></style>
+<div class="obs" id="obs"></div>
+<button type="button" class="goals" id="goals" aria-label="Problem listesi"></button>
+<button type="button" class="strip pumpbar" id="pumpbar"></button>
+<button type="button" class="strip last" id="last"></button>
+</div></main>
+
+<style>
+.fh{display:flex;align-items:baseline;justify-content:space-between;margin:0 0 10px}.fh h2{margin:0;font-stretch:72%;font-weight:800;font-size:17px}.fh small{font-size:12.5px;color:var(--muted)}
+.rec{background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:12px;margin-bottom:10px}
+.rh{display:flex;align-items:center;gap:8px;margin-bottom:6px}.rh b{font-size:15px;flex:1;line-height:1.3}.rh .no{font:12px var(--m);color:var(--muted)}
+.rb{font-size:14px;line-height:1.5}.rb .q{font-style:italic;color:var(--ink-2)}
+.rec.w{border-left:3px solid var(--iod)}.rec.g{border-left:3px solid var(--ok)}
+.lt{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:2px}.lt td{padding:4px 0;border-top:1px solid var(--rule-soft)}.lt td:nth-child(2){text-align:right;font-family:var(--m);font-weight:600}.lt td:nth-child(3){text-align:right;color:var(--muted);font-size:12px;padding-left:8px;width:84px}
+.lt .h{color:var(--red)}.lt .l{color:var(--scrub)}
+.hint{margin-top:8px;padding:8px 10px;border-radius:7px;background:var(--iod-t);color:var(--iod-d);font-size:13.5px}
+.mnote{font-size:12px;color:var(--muted);margin:2px 0 12px}
+</style>
+<section class="side" aria-label="Vaka dosyası"><div class="fh"><h2>Vaka dosyası</h2><small id="recN">0 kayıt</small></div><p class="mnote">Mock-up · değerler taslaktır, klinik referans değildir · doz yok</p><div id="recs"></div></section>
+
+<style>
+.dock{flex-shrink:0;background:var(--surface);border-top:1px solid var(--rule);box-shadow:0 -4px 14px rgba(29,42,44,.06);padding:6px 8px calc(8px + env(safe-area-inset-bottom))}
+.din{max-width:640px;margin:0 auto}
+.wt{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:6px}
+.wb{min-height:42px;border:0;border-radius:7px;background:var(--scrub);color:#fff;font-weight:700;font-size:15px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:8px}
+.wb.alt{background:var(--surface);color:var(--scrub);box-shadow:inset 0 0 0 1px var(--rule)}
+.wb:disabled{opacity:.45;cursor:not-allowed}
+.grid{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px}
+.act{display:flex;flex-direction:column;align-items:center;gap:4px;min-height:58px;padding:5px 1px 4px;background:none;border:0;border-radius:8px;font-size:11.5px;font-weight:600;cursor:pointer;line-height:1.15;text-align:center}
+.act:hover{background:var(--hover)}.act .chip{width:36px;height:36px}.act .chip svg{width:20px;height:20px}
+.act:disabled{opacity:.45}
+button:focus-visible{outline:3px solid var(--scrub);outline-offset:2px}
+@media(min-width:900px){
+ .dock{width:320px;border-top:0;border-left:1px solid var(--rule);box-shadow:none;padding:18px 16px;overflow-y:auto}
+ .grid{grid-template-columns:1fr 1fr;gap:8px}
+ .act{flex-direction:row;justify-content:flex-start;min-height:56px;padding:8px 10px;gap:10px;font-size:14px;border:1px solid var(--rule);text-align:left}
+ .wt{grid-template-columns:1fr;margin-bottom:14px}
+}
+.railtab,.wbar{display:none}
+@media(max-width:899px){
+ .body{flex-direction:row;position:relative}
+ .dock{width:0;padding:6px 0;border-top:0;border-left:0 solid var(--rule);box-shadow:none;overflow:hidden;transition:width .26s cubic-bezier(.22,1,.36,1),padding .26s}
+ body.rail-open .dock{width:92px;padding:6px 4px;border-left-width:1px}
+ .dock .wt{display:none}.din{height:100%;width:84px}
+ .grid{display:flex;flex-direction:column;height:100%;gap:2px}
+ .act{flex:1;justify-content:center;min-height:56px}
+ .railtab{display:grid;place-items:center;position:absolute;right:0;top:50%;width:30px;height:68px;margin-top:-34px;border:1px solid var(--rule);border-right:0;border-radius:12px 0 0 12px;background:var(--surface);color:var(--scrub);box-shadow:-4px 2px 12px rgba(15,23,42,.14);cursor:pointer;z-index:21;padding:0;transition:right .26s cubic-bezier(.22,1,.36,1)}
+ .railtab svg{width:20px;height:20px;transition:transform .2s}
+ body.rail-open .railtab{right:92px}body.rail-open .railtab svg{transform:rotate(180deg)}
+ .file{padding-right:34px}body.rail-open .file{padding-right:34px}
+ .ft .r{overflow:hidden;text-overflow:ellipsis;min-width:0}
+}
+@media(max-height:700px){.ft{display:none}.file{gap:5px;padding-top:6px}.strip,.goals{min-height:36px;padding-top:3px;padding-bottom:3px}.sb{padding:1px 8px}}
+@media(max-width:560px){
+ .goals>b{display:none}
+ body.rail-open .obs{grid-template-columns:1fr;gap:4px}
+ body.rail-open .ob{display:flex;align-items:baseline;gap:8px;padding:3px 9px}
+ body.rail-open .ob .k{flex:0 0 70px;font-size:11px}body.rail-open .ob .v{flex:1;text-align:right;white-space:normal;font-size:13px}
+ body.rail-open #ftE{display:none}
+}
+@media(max-width:899px){
+ .wbar{display:grid;grid-template-columns:1fr 1fr;gap:8px;flex-shrink:0;background:var(--surface);border-top:1px solid var(--rule);box-shadow:0 -4px 14px rgba(29,42,44,.06);padding:6px 10px calc(8px + env(safe-area-inset-bottom))}
+}
+</style>
+<button type="button" class="railtab" id="railtab" aria-label="Klinik işlemleri kapat" aria-expanded="true"><svg class="vi" viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+<nav class="dock" aria-label="İşlemler"><div class="din">
+  <div class="wt"><button class="wb" type="button" data-w="5"><svg class="vi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>5 dk bekle</button><button class="wb alt" type="button" data-w="15">15 dk bekle</button></div>
+  <div class="grid" id="dock"></div>
+</div></nav>
+</div>
+<div class="wbar" id="wbar"><button class="wb" type="button" data-w="5"><svg class="vi" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.2 2"/></svg>5 dk bekle</button><button class="wb alt" type="button" data-w="15">15 dk bekle</button></div>
+</div>
+
+<style>
+#sheet{position:fixed;inset:0;z-index:50;display:none}#sheet.on{display:block}
+.scrim{position:absolute;inset:0;background:rgba(20,28,30,.45)}
+.panel{position:absolute;left:0;right:0;bottom:0;max-height:84dvh;background:var(--surface);border-radius:16px 16px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;animation:up .22s cubic-bezier(.22,1,.36,1)}
+@media(min-width:900px){.panel{left:50%;width:560px;margin-left:-280px;bottom:auto;top:8vh;border-radius:16px}}
+@keyframes up{from{transform:translateY(40px);opacity:.4}}
+.grab{width:40px;height:4px;border-radius:2px;background:var(--rule);margin:8px auto 0}
+.sh{display:flex;align-items:flex-start;gap:12px;padding:10px 16px 12px;border-bottom:1px solid var(--rule)}
+.sh .t{flex:1}.sh h2{margin:0;font-stretch:72%;font-weight:800;font-size:22px;line-height:1.1}.sh p{margin:3px 0 0;font-size:13px;color:var(--muted)}
+.cl{min-height:44px;background:none;border:0;color:var(--scrub);font-weight:700;cursor:pointer}
+.sbd{overflow-y:auto;padding:6px 16px 16px}
+.row{display:flex;align-items:center;gap:10px;width:100%;min-height:52px;padding:8px 2px;background:none;border:0;border-top:1px solid var(--rule-soft);text-align:left;cursor:pointer}
+.row:first-child{border-top:0}.row:hover{background:var(--hover)}
+.row .tx{flex:1;font-size:15px;line-height:1.3}.row .tx small{display:block;font-size:12.5px;color:var(--muted)}
+.row .go{font-size:13px;font-weight:700;color:var(--scrub)}.row.lk .go{color:var(--muted)}.row.lk .tx{color:var(--muted)}
+.seg{display:flex;background:var(--rule-soft);border-radius:9px;padding:3px;gap:3px;margin:10px 0}
+.seg button{flex:1;min-height:44px;border:0;border-radius:7px;background:none;color:var(--ink-2);font-size:13.5px;font-weight:600;cursor:pointer;line-height:1.2}
+.seg button[aria-pressed=true]{background:var(--surface);color:var(--ink);box-shadow:0 1px 3px rgba(0,0,0,.12)}
+.lbl{font-size:13px;font-weight:700;color:var(--ink-2);margin-top:12px}
+.btn{min-height:46px;padding:0 18px;border:0;border-radius:7px;background:var(--scrub);color:#fff;font-weight:700;cursor:pointer;width:100%;margin-top:12px}
+.btn.gh{background:var(--surface);color:var(--scrub);box-shadow:inset 0 0 0 1px var(--rule)}
+.kl{margin:6px 0 0;padding:0;list-style:none}.kl li{padding:7px 0;border-top:1px solid var(--rule-soft);font-size:14px}.kl li:first-child{border-top:0}
+.tag{display:inline-block;font:600 11.5px var(--m);padding:2px 6px;border-radius:5px;margin-right:6px}.tag.ok{background:var(--ok-t);color:var(--ok)}.tag.no{background:var(--iod-t);color:var(--iod-d)}
+.big{font:800 clamp(26px,6vw,34px)/1.05 var(--f);font-stretch:72%;margin:4px 0}
+</style>
+<div id="sheet" role="dialog" aria-modal="true"><div class="scrim" id="scrim"></div><div class="panel"><div class="grab"></div><div class="sh"><div class="t"><h2 id="shT"></h2><p id="shP"></p></div><button class="cl" type="button" id="shX">Kapat</button></div><div class="sbd" id="shB"></div></div></div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const ic=p=>`<svg class="vi" viewBox="0 0 24 24">${p}</svg>`;
+const I={mu:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',sol:'<path d="M12 4v7M12 11c-2 0-6 1-7 5s0 4 2 4 5-3 5-9zM12 11c2 0 6 1 7 5s0 4-2 4-5-3-5-9z"/>',
+ siv:'<path d="M12 3s6 6.4 6 11a6 6 0 0 1-12 0c0-4.6 6-11 6-11z"/>',il:'<path d="M18 3l3 3M19.5 4.5l-3 3"/><path d="M16.5 7.5l-9 9-3-3 9-9z"/><path d="M4.5 19.5l3-3M10 8.5l1.5 1.5M8 10.5l1.5 1.5"/>',
+ is:'<rect x="4" y="3" width="16" height="18" rx="2"/><path d="M12 8v6M9 11h6"/>',lab:'<path d="M9 3h6"/><path d="M10 3v13a2 2 0 0 0 4 0V3"/><path d="M10 10h4"/>',
+ kil:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V8a4 4 0 0 1 8 0v3"/>',kisi:'<circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/>',uy:'<path d="M12 3.5L2.5 20h19z"/><path d="M12 10v4.5"/><path d="M12 17.3v.2"/>'};
+const CAT={deg:['Değerlendir','mu','--c-mu','--t-mu'],sol:['Solunum','sol','--c-go','--t-go'],siv:['Sıvı','siv','--c-an','--t-an'],il:['İlaç','il','--c-kit','--t-kit'],is:['İşlem','is','--c-il','--t-il'],lab:['Tahlil','lab','--c-lab','--t-lab']};
+const FN={iso:'İzotonik kristaloid',k:'Potasyumlu idame sıvısı',d5:'%5 dekstroz'};
+const LABS={glu:['Glukometre',1],elec:['Elektrolit + kan gazı',3],hem:['Hemogram',8],bio:['Biyokimya',12]};
+let S,C,CK,snd=false,actx=null,sel={type:'iso',mode:'bolus'},cur='deg',START=new Date();
+const cl=(x,a,b)=>Math.max(a,Math.min(b,x));
+const anal=()=>S.t<S.anal, sed=()=>S.t<S.sed;
+const lvl=(arr,x)=>{for(const [th,t,c,s] of arr)if(x>=th)return [t,c,s];const l=arr[arr.length-1];return [l[1],l[2],l[3]]};
+const crtTxt=p=>p<45?'CRT >3 sn':p<60?'CRT 3 sn':p<68?'CRT 2,5 sn':'CRT <2 sn';
+const mukOxy=(o,p)=>{const c=crtTxt(p);return o<35?['Siyanotik · '+c,'bad',0]:o<50?['Solgun, hafif siyanotik · '+c,'bad',1]:o<62?['Solgun pembe · '+c,'warn',2]:['Pembe · '+c,p<60?'warn':'good',3]};
+const agrTxt=p=>p>65?['Şiddetli','bad',0]:p>40?['Orta','warn',1]:['Hafif','good',2];
+const ETK=(n,why)=>S.mist.push([n,why]);
+const R=(t,b,c='')=>rec(t,b,...({deg:['mu','--c-mu','--t-mu'],sol:['sol','--c-go','--t-go'],siv:['siv','--c-an','--t-an'],il:['il','--c-kit','--t-kit'],is:['is','--c-il','--t-il']}[cur]),c);
+const needIV=()=>{if(!S.iv){toast('Önce damar yolu açılmalı (IV kateter).');return true}return false};
+// IM'e izin veren ilaçlar (vaka izin verirse)
+const route=k=>{if(S.iv)return 'IV';if(C.im&&C.im.includes(k))return 'IM';toast('Önce damar yolu açılmalı (IV kateter).');return null};
+
+const fx=(id,t)=>C&&C.P&&C.P[id]?`<span class="fx" data-p="${id}">${t}</span>`:t;
+const IVP={s:'Damar yolu',t:'Damar yolu',d:'Sıvı ve ilaç tedavisini sürdürmek için damar yolu gerekir.',st(){return [S.iv,S.iv?'Açık':'Açılmadı']}};
+/* ══════════════ VAKALAR ══════════════ */
+const CASES={
+/* ───────── ÜRETRAL OBSTRÜKSİYON ───────── */
+uro:{title:'Üretral obstrüksiyon',pt:['Leo','İran kedisi · 3 y · E, kısır','LEO'],start:[14,32],
+ blurb:'Tıkalı erkek kedi, hiperkalemi ve bradikardi.',
+ init:()=>({elecAt:-1,caAt:-1,K:8.2,perf:34,bladder:82,pain:80,stress:45,glu:130,temp:37.8,caOn:-1,caEnd:-1,insAt:-1,dexAt:-1,furoAt:-1,decomp:false,relieved:false,ruptured:false,kLast:null,kAt:-1}),
+ arrive:['Leo kucakta getirildi. Ağzı yarı açık soluyor, sürekli inliyor. Masaya yatırmaya çalışınca bağırıp kıvranıyor.','Hasta krizde. Tam muayene, röntgen/USG ve spesifik anamnez stabilizasyondan sonra açılacak. EKG elektrotları henüz takılı değil; nabız ve solunum elle sayılıyor.'],
+ owner:['"Hocam iyi olacak mı? Dün akşam bu kadar kötü değildi…"','"Ne yapıyorsunuz şimdi? Çok acı çekiyor mu?"','"Kuru mamadan mı oldu bu? Veteriner su içsin demişti…"','"Bir şey olursa haber verir misiniz, dışarıda bekleyeyim mi?"'],
+ caProt:()=>S.caOn>=0&&S.t>=S.caOn&&S.t<S.caEnd,
+ effK:()=>S.K-(C.caProt()?2:0),
+ vit(){const e=C.effK();const hr=Math.round(cl(195-(e-5.5)*24+(S.pain-50)*0.12,0,210));const rr=Math.round(22+S.pain*0.22+(100-S.perf)*0.18+S.stress*0.08);
+  const sc=Math.min(S.perf+25,(10.2-e)*30);
+  return {hr,rr,bil:lvl([[70,'Alert, çevreye ilgili','good',3],[45,'Depresif','warn',2],[25,'Stuporöz','bad',1],[-1e9,'Komatöz','bad',0]],sc),
+   muk:S.perf<25?['Gri-soluk · CRT >3 sn','bad',0]:S.perf<50?['Solgun pembe, mat · CRT 3 sn','bad',1]:S.perf<68?['Açık pembe · CRT 2,5 sn','warn',2]:['Pembe, nemli · CRT <2 sn','good',3],
+   pat:S.pain>60?['Hızlı-yüzeyel, inliyor','warn',1]:S.perf<45?['Hızlı-yüzeyel','warn',1]:S.stress>55?['Hızlı, huzursuz','warn',1]:['Düzenli, sakin','good',2],
+   nob:S.glu<45?['Jeneralize nöbet','bad',0]:S.glu<60?['Kas tremoru','warn',1]:['Yok','',2],agr:agrTxt(S.pain)}},
+ tick(f){if(!S.relieved){S.K+=S.decomp?0.008:0.05;S.bladder=Math.min(100,S.bladder+(S.decomp?0.15:0.3))}else S.K-=f.iso?0.06:0.02;
+  if(!f.iso&&!S.relieved)S.perf-=0.3;if(f.iso){S.perf+=0.5;S.K-=0.008}if(f.k){S.K+=0.04;S.perf+=0.35}if(f.d5){S.glu+=1.5;S.perf+=0.05}
+  if(f.bIso){S.perf+=2;S.K-=0.02}if(f.bK){S.K+=0.06;S.perf+=1.2}if(f.bD5)S.glu+=4;
+  if(S.furoAt>=0){const a=S.t-S.furoAt;if(a>3&&a<=15){S.perf-=0.8;if(!S.relieved)S.bladder=Math.min(100,S.bladder+0.5)}}
+  if(S.insAt>=0){const a=S.t-S.insAt;if(a>8&&a<=28)S.K-=0.1;if(a>0&&a<=40)S.glu+=a<6?6:-1.2}
+  if(S.dexAt>=0){const a=S.t-S.dexAt;if(a>0&&a<=3)S.glu+=25;else if(a>3&&a<=30)S.glu-=2.2;if(a>0&&a<=30)S.K-=0.005}
+  S.glu=cl(S.glu,30,420);S.pain=cl(S.pain+(anal()?-2:0.15)+(S.bladder>90?0.2:0),15,95);S.stress=cl(S.stress+(sed()?-1.5:0.05)+(S.pain-50)*0.01,10,95);
+  if(S.bladder>=100&&!S.ruptured){S.ruptured=true;S.perf-=25;ETK('Mesane rüptürü','Dekompresyon gecikti; aşırı gerilen mesane yırtıldı.');rec('Ani kötüleşme','Karın aniden gevşedi, hasta kollaps durumuna geçti. Mesane rüptürü düşünülüyor.','uy','--c-kit','--t-kit','w')}
+  S.perf=cl(S.perf,0,92);S.K=Math.max(3.2,S.K);
+  if(S.caEnd>=0&&S.t===S.caEnd-3)rec('Kalsiyumun etkisi azalıyor',`Kalsiyum glukonatın kalbi koruyan etkisi birkaç dakika içinde bitecek.${S.K>6.5?' Potasyum hâlâ yüksekse ritim yeniden bozulacak; potasyumu <b>düşüren</b> bir tedavi gerekiyor.':''}`,'uy','--c-kit','--t-kit','w')},
+ check(){if(C.effK()>=10)return 'Asistoli · hiperkalemiye bağlı kardiyak arrest';if(S.perf<=6)return 'Dolaşım kollapsı · şok derinleşti';if(S.K<7&&S.perf>=60&&(S.decomp||S.relieved)&&S.iv)return 'stable'},
+ idle(n,bK){const tx=S.fluids.some(f=>f.on)||C.caProt()||(S.insAt>=0&&S.t-S.insAt<30)||S.relieved;if(n>=5&&!tx&&S.K>bK)ETK('Tedavisiz bekleme',`${S.t-n}–${S.t}. dk arasında aktif tedavi yokken beklendi; potasyum yükselmeye devam etti.`)},
+ P:{k:{s:'Hiperkalemi',t:'Hiperkalemi',d:'Tıkalı erkek kedide bradikardi, aksi kanıtlanana kadar hiperkalemi demektir. Kalp korunmalı, potasyum düşürülmeli; elektrolit sonucu beklenmez.',st(){if(S.kLast!=null&&S.kLast<7)return [true,`Doğrulandı: son K⁺ ${S.kLast.toFixed(1)} (${S.kAt}. dk)`];if(S.kLast!=null&&!(C.caProt()||S.insAt>=0))return [false,`Son K⁺ ${S.kLast.toFixed(1)} (${S.kAt}. dk) · tedavi başlanmadı`];if(C.caProt()||S.insAt>=0)return [null,S.kLast!=null?`Tedavi sürüyor · son K⁺ ${S.kLast.toFixed(1)} (${S.kAt}. dk)`:'Tedavi başlandı, doğrulanmadı'];return [false,'Tedavi başlanmadı']}},
+  mes:{s:'Mesane',t:'Mesane basıncı',d:'Aşırı gergin mesane hem şiddetli ağrı hem rüptür riski demek; dekompresyon gerekir.',st(){return S.relieved?[true,'Kateter takılı']:S.decomp?[true,'Sistosentezle boşaltıldı']:[false,'Boşaltılmadı']}},
+  perf:{s:'Perfüzyon',t:'Hipoperfüzyon',d:'Solgun, mat mukoza ve uzamış CRT dolaşımın yetersiz olduğunu gösterir.',st(){return [S.perf>=60,'Şu an: '+crtTxt(S.perf)]}},iv:IVP},
+ lab(k,row){const K=S.K,pH=7.38-(K-4.5)*0.035-(100-S.perf)*0.0015;let h='',hint='';
+  if(k==='glu')h=row('Glukoz',Math.round(S.glu)+' mg/dL','70–120',S.glu>120?'h':S.glu<70?'l':'');
+  if(k==='elec'){S.kLast=K;S.kAt=S.t;if(S.elecAt<0)S.elecAt=S.t;h=row('K⁺',K.toFixed(1)+' mEq/L','3.5–5.8',K>5.8?'h':'',K>5.8?'k':0)+row('iCa','0.98 mmol/L','1.1–1.4','l')+row('pH',pH.toFixed(2),'7.35–7.45',pH<7.35?'l':'')+row('HCO₃⁻',Math.round(22-(K-4.5)*1.6)+' mEq/L','18–24','l');if(K>6.5&&C.caProt())hint=`Kalsiyum şu an kalbi koruyor ama K⁺ hâlâ ${K.toFixed(1)}. Kalsiyum potasyumu düşürmez; düşürecek bir tedavi gerekiyor.`}
+  if(k==='hem')h=row('HCT','48 %','24–45','h','perf')+row('WBC','18.0 ×10³/µL','5.5–19.5')+row('Nötrofil','80 %','35–75','h')+row('Lenfosit','15 %','20–55','l');
+  if(k==='bio'){S.kLast=K;S.kAt=S.t;h=row('BUN','180 mg/dL','16–36','h')+row('CREA','8.5 mg/dL','0.8–1.8','h')+row('Fosfor','10.2 mg/dL','2.4–8.2','h')+row('K⁺',K.toFixed(1)+' mEq/L','3.5–5.8',K>5.8?'h':'')+row('Na⁺','145 mEq/L','147–162','l')}
+  return [h,hint]},
+ ecgTxt:()=>C.effK()>6.5?`${fx('k','P dalgaları seçilmiyor, T dalgaları sivri, QRS genişlemiş')}; bradikardi.`:'Sinüs ritmi; T dalgaları hafif sivri.',
+ tfast:'Toraksta patoloji yok: B-çizgisi yok, plevral ya da perikardiyal sıvı yok. Kaudal abdomende aşırı gergin mesane.',
+ abc:v=>`<b>A</b> havayolu açık · <b>B</b> ${v.pat[0].toLowerCase()}, akciğer sesleri normal · <b>C</b> femoral nabız zayıf, ${v.hr<160?fx('k',`bradikardik (~${v.hr}/dk)`):`~${v.hr}/dk`}, mukoza ${fx('perf',v.muk[0].toLowerCase())} · bilinç ${v.bil[0].toLowerCase()}. Kaudal abdomende hafif dokunuşta ${fx('mes','sert, gergin, portakal büyüklüğünde mesane')}; şiddetli ağrı.`,
+ ne:()=>`"Dün akşamdan beri tuvalete girip çıkıyor; gece yarısından beri ${fx('mes','bir damla bile çıkmıyor')}. Öne eğilip inliyor. Hiç yemedi, az önce içtiği suyu da kustu."`,
+ act:{
+  ca(){if(needIV())return;S.caOn=S.t+2;S.caEnd=S.t+32;if(S.K>6.5)S.good.add('ca');if(S.elecAt<0&&S.caAt<0)S.good.add('emp');else if(S.caAt<0&&S.t-S.elecAt>2)ETK('Geç hiperkalemi tedavisi','Tıkalı ve bradikardik kedide elektrolit sonucu beklenmeden kalp korunur; sonuç geldikten sonra başlandı.');S.caAt=S.t;advance(1,1);R('Kalsiyum glukonat','Yavaş IV verildi. 1–3 dk içinde etki eder, yaklaşık 30 dk sürer. <b>Potasyumu düşürmez</b>, kalp kasını hiperkalemiye karşı korur.')},
+  ins(){if(needIV())return;if(S.insAt>=0&&S.t-S.insAt<30)return toast('İnsülin + dekstroz etkisi henüz sürüyor.');S.insAt=S.t;if(S.K>6.5)S.good.add('ins');advance(1,1);R('İnsülin + dekstroz','Potasyumu hücre içine taşır; etkisi 10–30 dk içinde görülür. Glukozu izleyin.')},
+  dex(){if(needIV())return;S.dexAt=S.t;advance(1,1);R('Dekstroz bolus','IV verildi.')},
+  furo(){if(needIV())return;S.furoAt=S.t;ETK('Furosemid','Tıkalı kedide idrar çıkışı yok; diüretik mesaneyi daha da doldurur, dehidrasyon ve hipoperfüzyonu derinleştirir.');advance(1,1);R('Furosemid','IV verildi.')},
+  sed(){if(needIV())return;S.sed=S.t+60;S.good.add('sed');if(S.perf<40){S.perf-=5;R('Sedasyon','Hasta sakinleşti, ancak dolaşım zayıfken nabız biraz daha zayıfladı.','w')}else R('Sedasyon','Hasta sakinleşti, tutmaya izin veriyor.');advance(1,1)},
+  sist(){if(S.relieved)return toast('Tıkanıklık zaten giderildi.');advance(4,1);S.decomp=true;S.bladder=22;S.pain=Math.max(15,S.pain-20);S.good.add('sist');R('Dekompresif sistosentez','Koyu, kanlı idrar boşaltıldı; mesane basıncı düştü. Tıkanıklık hâlâ duruyor.','g')},
+  kat(){if(S.relieved)return toast('Kateter zaten takılı.');
+   if(S.t>=S.sed){S.stress+=25;S.pain+=10;ETK('Sedasyonsuz kateterizasyon','Bilinçli, ağrılı kedi kateterizasyona izin vermez.');advance(5,1);return R('Üretral kateter denemesi','Kedi kıvranıyor, kateter ilerletilemedi. Sedasyon olmadan bu işlem yapılamaz.','w')}
+   if(C.effK()>=7.5||S.perf<45){S.perf-=15;ETK('Erken kateterizasyon','Hiperkalemi ve hipoperfüzyon düzeltilmeden manipülasyon kardiyak dekompansasyonu tetikler.');advance(8,1);return R('Üretral kateterizasyon','İşlem sırasında kalp hızı hızla düştü, mukozalar griye döndü. İşlem yarıda bırakıldı.','w')}
+   advance(10,1);S.relieved=true;S.bladder=0;S.good.add('kat');R('Üretral kateterizasyon','Kateter yerleştirildi, idrar akışı sağlandı. Böbrek yoluyla potasyum atılımı başlayacak.','g')},
+  o2(){if(S.o2)return toast('Oksijen zaten veriliyor.');S.o2=true;S.stress=Math.max(10,S.stress-5);advance(1,1);R('Oksijen (flow-by)','Hasta tolere ediyor. Asıl sorun solunumsal görünmüyor.')},
+  tora(){S.stress+=15;ETK('Gereksiz torasentez','Göğüste sıvı ya da hava bulgusu yoktu; invaziv işlem stres ve süre kaybı yarattı.');advance(5,1);R('Torasentez','Bilateral: sıvı ya da hava gelmedi. Hasta işlem sırasında çok strese girdi.','w')}
+ },
+ fluidMist:{k:['Potasyumlu sıvı','Hiperkalemik hastaya potasyum eklemek kardiyotoksisiteyi hızlandırır.']},
+ G:{emp:'Elektrolit sonucu beklenmeden hiperkalemi tedavisine başlandı',elec:'Elektrolit/kan gazı ölçüldü',ecg:'EKG ile kalp etkisi izlendi',iv:'Damar yolu açıldı',iso:'İzotonik kristaloid verildi',ca:'Hiperkalemide kalsiyum glukonat ile kalp korundu',ins:'İnsülin + dekstroz ile potasyum düşürüldü',anal:'Analjezi yapıldı',sed:'Sedasyon yapıldı',sist:'Dekompresif sistosentez yapıldı',kat:'Üretral kateter stabilizasyon sonrasında takıldı'},
+ okTxt:'Hasta stabilize edildi.',
+ ideal:'Damar yolu → elektrolit (± EKG) → K⁺ yüksekse kalsiyum glukonat → izotonik bolus + idame → analjezi/sedasyon → dekompresif sistosentez → K⁺ çok yüksekse insülin + dekstroz → yeniden değerlendir → stabil olunca kateterizasyon.'},
+
+/* ───────── DİYAFRAGMATİK HERNİ ───────── */
+hernia:{title:'Travmatik diyafragmatik herni',pt:['Muezza','Tekir · 1 y · E, kısır değil','MUEZZA'],start:[8,12],dysp:true,
+ blurb:'3. kattan düşmüş kedi; organlar toraksta, hipoksi ve şok.',
+ init:()=>({oxy:30,fat:0,perf:40,pain:75,stress:50,temp:37.0,glu:158,pos:false,warm:false,furoAt:-1,tfast:false,tora:false,tAt:-1,tLast:null,cold:false,o2At:-1}),
+ arrive:['Muezza bir havlunun içinde getirildi. Ağzı açık soluyor, karnı her nefeste içe çöküyor. Dirsekleri dışa açık, yere yatmak istemiyor.','Hasta krizde. Tam muayene, röntgen/USG ve spesifik anamnez stabilizasyondan sonra açılacak. Toraks POCUS (TFAST) minimal stresle krizde de yapılabilir.'],
+ owner:['"Hocam nefes alabiliyor mu? Bütün gece öyle saklanmış…"','"Ben kapıyı açık bırakmışım, benim yüzümden mi oldu?"','"Kemiği mi kırıldı? Neden karnı öyle çökük duruyor?"','"Bir şey olursa haber verir misiniz, dışarıda bekleyeyim mi?"'],
+ oxyT(){let t=22;if(S.o2)t+=28;if(S.pos)t+=15;if(anal())t+=5;if(sed())t-=8;if(S.stress>60)t-=10;else if(S.stress<30)t+=3;if(S.tora)t-=8;return t-S.fat},
+ vit(){let hr=150+(100-S.perf)*0.5+S.pain*0.2+(S.stress-40)*0.15;if(S.oxy<18)hr-=(18-S.oxy)*9;hr=Math.round(cl(hr,0,240));const rr=Math.round(24+(100-S.oxy)*0.5+S.pain*0.1);
+  const sc=Math.min(S.oxy+30,S.perf+25);
+  return {hr,rr,bil:lvl([[70,'Alert, çevreye ilgili','good',3],[48,'Depresif, ürkek','warn',2],[28,'Stuporöz','bad',1],[-1e9,'Komatöz','bad',0]],sc),muk:mukOxy(S.oxy,S.perf),
+   pat:S.oxy<35?['Ağız açık, abdominal solunum','bad',0]:S.oxy<50?['Hızlı, belirgin abdominal komponent','warn',1]:S.oxy<62?['Hızlı-yüzeyel, ağız kapalı','warn',2]:['Rahatlıyor, burundan','good',3],nob:['Yok','',2],agr:agrTxt(S.pain)}},
+ tick(f){S.fat=Math.max(0,S.fat+(S.oxy<35?0.35:-0.3));S.oxy+=(C.oxyT()-S.oxy)*0.12;
+  if(!f.iso&&!f.k)S.perf-=0.25;if(f.iso)S.perf+=0.4;if(f.k)S.perf+=0.3;if(f.d5)S.glu+=1.5;if(f.bIso)S.perf+=1.8;if(f.bK)S.perf+=1.2;if(f.bD5)S.glu+=4;
+  if(S.furoAt>=0){const a=S.t-S.furoAt;if(a>3&&a<=15)S.perf-=0.8}
+  if(S.temp<37.2)S.perf-=0.08;S.temp=cl(S.temp+(S.warm?0.05:-0.008),35.5,38.4);
+  S.pain=cl(S.pain+(anal()?-2:0.1),15,95);S.stress=cl(S.stress+(sed()?-1:0)+(S.pain-50)*0.01+(S.oxy<35?0.15:-0.1),10,95);
+  S.perf=cl(S.perf,0,92);S.oxy=cl(S.oxy,0,90);
+  if(S.o2&&!S.pos&&S.t===S.o2At+12&&S.oxy<55)rec('Oksijene kısmi yanıt','Oksijen başlandığından beri mukoza biraz düzeldi ama tam pembeleşmiyor. Sorun akciğerin kendisinde değil, genişleyememesinde olabilir.','uy','--c-kit','--t-kit','w');
+  if(!S.cold&&S.oxy>=62&&S.perf>=60&&S.temp<37.5){S.cold=true;rec('Hasta başı gözlem',`Mukoza pembeleşti, solunum rahatladı ama ${fx('temp','hasta titriyor, kulakları ve patileri soğuk')}.`,'mu','--c-mu','--t-mu','w')}},
+ check(){if(S.oxy<=8)return 'Solunum arresti · derin hipoksemi';if(S.perf<=6)return 'Dolaşım kollapsı · şok derinleşti';if(S.oxy>=62&&S.perf>=60&&S.temp>=37.5&&S.iv)return 'stable'},
+ idle(n){if(n>=5&&!S.o2)ETK('Oksijensiz bekleme',`${S.t-n}–${S.t}. dk arasında hipoksik hasta oksijensiz bekledi.`)},
+ P:{oxy:{s:'Hipoksemi',t:'Hipoksemi: akciğer genişleyemiyor',d:'Siyanoz ve ağız açık abdominal solunum ağır hipoksemiyi gösterir. Toraksa geçen organlar akciğeri sıkıştırıyor olabilir.',st(){return [S.oxy>=62,'Mukoza: '+vit().muk[0].split(' · ')[0]]}},
+  perf:{s:'Perfüzyon',t:'Travmatik şok',d:'Zayıf, hızlı nabız ve uzamış CRT travmaya bağlı hipoperfüzyonu gösterir.',st(){return [S.perf>=60,'Şu an: '+crtTxt(S.perf)]}},
+  temp:{s:'Hipotermi',t:'Hipotermi',d:'Hipotermi dolaşımı ve pıhtılaşmayı bozar; ısıtılmalı ve ölçülerek takip edilmeli.',st(){return S.tAt<0?[null,'Ölçülmedi']:[S.tLast>=37.5,`Son ölçüm: ${S.tLast.toFixed(1)} °C (${S.tAt}. dk)`]}},iv:IVP},
+ lab(k,row){let h='',hint='';const pco2=Math.round(38+(60-S.oxy)*0.35),lac=Math.max(1.2,5.5-(S.perf-40)*0.08),pH=7.38-(pco2-40)*0.006-(lac-1.5)*0.03;
+  if(k==='glu')h=row('Glukoz',Math.round(S.glu)+' mg/dL','70–120',S.glu>120?'h':'');
+  if(k==='elec'){h=row('pH',pH.toFixed(2),'7.31–7.46',pH<7.31?'l':'')+row('pCO₂ (venöz)',pco2+' mmHg','33–45',pco2>45?'h':'',pco2>45?'oxy':0)+row('Laktat',lac.toFixed(1)+' mmol/L','<2.5',lac>2.5?'h':'',lac>2.5?'perf':0)+row('K⁺','4.1 mEq/L','3.5–5.8')+row('Na⁺','151 mEq/L','147–162');if(pco2>45)hint='Hiperkapni: hasta yeterince ventile edemiyor. Oksijen hipoksemiyi azaltır ama ventilasyonu düzeltmez.'}
+  if(k==='hem')h=row('HCT','21 %','24–45','l')+row('HGB','7.2 g/dL','8–15','l')+row('WBC','18.5 ×10³/µL','5.5–19.5')+row('PLT','150 ×10³/µL','300–800','l');
+  if(k==='bio')h=row('ALT','120 U/L','10–80','h')+row('AST','70 U/L','10–50','h')+row('BUN','38 mg/dL','16–36','h')+row('CREA','1.5 mg/dL','0.8–1.8')+row('Glukoz',Math.round(S.glu)+' mg/dL','70–120','h');
+  return [h,hint]},
+ tfast:()=>`Kedi göğüs üstü yatarken yapıldı. ${fx('oxy','Sol hemitoraksta hiperekoik bağırsak ansları ve karaciğer dokusu.')} Kalp yerinden itilmiş. Plevral sıvı yok. Her iki tarafta kayma işareti (glide sign) mevcut: <b>pnömotoraks bulgusu yok.</b>`,
+ abc:v=>`<b>A</b> havayolu açık · <b>B</b> ${fx('oxy',v.pat[0].toLowerCase())}, solda akciğer sesleri azalmış, kalp sesleri derinden · <b>C</b> nabız hızlı (~${v.hr}/dk), ${fx('perf','zayıf')}; mukoza ${fx('oxy',v.muk[0].toLowerCase())} · bilinç ${v.bil[0].toLowerCase()}. Karın her nefeste içe çöküyor, "boş" görünüyor.`,
+ ne:'"Dün gece 3. kattan düştü. Bir yere saklandı, sabah bulduk. Nefes alamıyor, ağzını açıp kapatıyor sürekli."',
+ act:{
+  o2(){if(S.o2)return toast('Oksijen zaten veriliyor.');S.o2=true;S.o2At=S.t;S.good.add('o2');advance(1,1);R('Oksijen (flow-by)','Burnunun önüne flow-by oksijen tutuluyor, hasta tolere ediyor.')},
+  tora(){if(S.tora)return toast('Torasentez zaten denendi.');S.tora=true;S.perf-=12;S.stress+=20;S.pain+=10;ETK('Torasentez',`${S.tfast?'TFAST pnömotoraks ve plevral sıvı olmadığını göstermişti. ':''}Diyafragmatik hernide toraksa geçmiş organlar iğneyle delinebilir; işlem ayrıca ciddi stres yarattı.`);advance(5,1);R('Torasentez','Sol hemitoraksa iğne girildi: hava ya da sıvı gelmedi, şırıngaya <b>az miktarda kanlı, bulanık sıvı</b> çekildi. Karaciğer ya da bağırsak delinmiş olabilir.','w')},
+  furo(){if(needIV())return;S.furoAt=S.t;ETK('Furosemid','Akciğer ödemi yok; diüretik travma hastasında hipovolemiyi derinleştirir.');advance(1,1);R('Furosemid','IV verildi.')},
+  sed(){if(needIV())return;S.sed=S.t+40;ETK('Sedasyon','Hipoksik hastada sedasyon solunum dürtüsünü baskılar.');advance(1,1);R('Sedasyon','Hasta sakinleşti ama soluk alıp verişi yüzeyelleşti.','w')},
+  kort(){if(needIV())return;ETK('Kortikosteroid','Travma ve şokta önerilmez; etkisiz.');advance(1,1);R('Kortikosteroid','Belirgin bir değişiklik yok.')},
+  antik(){if(needIV())return;ETK('Antikonvülzan','Nöbet yok; solunumu baskılar.');S.sed=Math.max(S.sed,S.t+20);advance(1,1);R('Antikonvülzan','Hasta uykulu, solunumu yüzeyelleşti.','w')},
+  pos(){if(S.pos)return toast('Hasta zaten bu pozisyonda.');S.pos=true;S.good.add('pos');advance(1,1);R('Göğüs üstü pozisyon, ön taraf yukarı','Ön tarafı katlanmış havluyla hafifçe yükseltildi. Karın organları bir miktar geri kayar, akciğer daha rahat genişler.','g')}
+ },
+ fluidMist:{k:['Potasyumlu idame','Şok tedavisinde resüsitasyon sıvısı değildir.']},
+ after:'hernia',
+ G:{o2:'Oksijen hemen başlandı',pos:'Göğüs üstü, ön taraf yukarı pozisyon verildi',min:'Minimal tutma ile stres azaltıldı',tfast:'TFAST ile pnömotoraks dışlandı, herni görüldü',iv:'Damar yolu açıldı',iso:'İzotonik kristaloid verildi',anal:'Analjezi yapıldı',isit:'Hipotermi için aktif ısıtma',isi:'Vücut ısısı ölçüldü',elec:'Kan gazı/laktat ölçüldü',xr:'Röntgen güvenli pozisyonda çekildi'},
+ okTxt:'Hasta tanı ve anesteziye uygun hale getirildi. Kesin tedavi cerrahi (herniorafi).',
+ ideal:'Oksijen → minimal tutma, göğüs üstü ve ön taraf yukarı pozisyon → TFAST → oksijen altında damar yolu → izotonik bolus + idame → analjezi → aktif ısıtma → yeniden değerlendir → stabil olunca lateral/DV röntgen (VD değil) → cerrahi.'},
+
+/* ───────── HCM + ATE ───────── */
+hcm:{title:'HCM + arteriyel tromboembolizm',pt:['Leo','Maine Coon · 5 y · E, kısır','LEO'],start:[23,40],dysp:true,im:['furo','anal','sed'],
+ blurb:'Kardiyojenik akciğer ödemi, arka bacaklar felç ve çok ağrılı.',
+ init:()=>({oxy:32,fat:0,edema:72,perf:45,pain:85,stress:60,temp:37.0,glu:215,warm:false,furo:[],tfast:false,tora:false,tAt:-1,tLast:null,fluidHint:false}),
+ arrive:['Leo battaniyeye sarılı getirildi. Ağzı açık, köpek gibi soluyor. Arka bacaklarını sürüklüyor; arka patileri soğuk ve morumsu. Dokununca acıyla bağırıp tıslıyor.','Hasta krizde. Tam muayene, röntgen/USG/EKO ve spesifik anamnez stabilizasyondan sonra açılacak. TFAST krizde yapılabilir.'],
+ owner:['"Koltukta uyuyordu, birden çığlık attı ve düştü. Ne oldu ona?"','"Bacakları neden bu kadar soğuk? Felç mi oldu?"','"Daha önce hiç hasta olmadı, kalbi mi?"','"Çok acı çekiyor, lütfen bir şey yapın…"'],
+ oxyT(){let t=82-S.edema*0.75;if(S.o2)t+=20;if(S.stress>60)t-=8;else if(S.stress<30)t+=3;if(S.tora)t-=4;return t-S.fat},
+ vit(){let hr=165+(100-S.perf)*0.45+S.pain*0.25+(S.stress-40)*0.2;if(S.oxy<18)hr-=(18-S.oxy)*9;hr=Math.round(cl(hr,0,260));const rr=Math.round(24+(100-S.oxy)*0.45+S.pain*0.12);
+  const sc=Math.min(S.oxy+30,S.perf+28);
+  return {hr,rr,bil:lvl([[70,'Alert, huzursuz','good',3],[48,'Depresif','warn',2],[28,'Stuporöz','bad',1],[-1e9,'Komatöz','bad',0]],sc),muk:mukOxy(S.oxy,S.perf),
+   pat:S.oxy<35?['Ağız açık, hızlı-yüzeyel; nemli raller','bad',0]:S.oxy<50?['Hızlı-yüzeyel, raller','warn',1]:S.oxy<62?['Hızlı, ağız kapalı','warn',2]:['Rahatlıyor, burundan','good',3],nob:['Yok','',2],
+   agr:S.pain>65?['Şiddetli (arka bacaklar)','bad',0]:S.pain>40?['Orta','warn',1]:['Kontrol altında','good',2]}},
+ tick(f){S.fat=Math.max(0,S.fat+(S.oxy<35?0.35:-0.3));
+  let de=0.15;S.furo.forEach(fu=>{const a=S.t-fu.at;if(a>fu.on&&a<=fu.on+25)de-=fu.on>5?1.3:1.8});
+  if(f.iso||f.k||f.d5)de+=0.45;if(f.bIso||f.bK||f.bD5)de+=1.6;if(S.stress>60)de+=0.1;S.edema=cl(S.edema+de,8,100);
+  if((f.iso||f.k||f.bIso||f.bK)&&!S.fluidHint&&S.edema>60){S.fluidHint=true}
+  S.oxy+=(C.oxyT()-S.oxy)*0.12;
+  S.perf+=(S.oxy>50?0.2:-0.1)+(S.warm?0.05:0);S.temp=cl(S.temp+(S.warm?0.05:-0.008),35.5,38.4);if(S.temp<36.5)S.perf-=0.05;
+  S.pain=cl(S.pain+(anal()?-2.2:0.1),15,95);S.stress=cl(S.stress+(sed()?-1.2:0)+(S.pain-50)*0.02+(S.oxy<35?0.15:-0.1),10,95);
+  S.perf=cl(S.perf,0,85);S.oxy=cl(S.oxy,0,90)},
+ check(){if(S.oxy<=8)return 'Solunum arresti · ağır akciğer ödemi';if(S.perf<=6)return 'Kardiyojenik şok';if(S.oxy>=62&&C.vit().rr<=45&&S.pain<=40&&S.iv)return 'stable'},
+ idle(n){if(n>=5&&!S.o2)ETK('Oksijensiz bekleme',`${S.t-n}–${S.t}. dk arasında dispneik hasta oksijensiz bekledi.`)},
+ P:{ode:{s:'Ödem',t:'Kardiyojenik akciğer ödemi',d:'Raller, yaygın B-çizgileri ve siyanoz akciğer ödemini gösterir; oksijenlenme sağlanmalı, ödem azaltılmalı.',st(){const v=vit();return [S.oxy>=62&&v.rr<=45,`Mukoza: ${v.muk[0].split(' · ')[0]} · solunum ${v.rr}/dk`]}},
+  agr:{s:'Ağrı',t:'ATE ağrısı',d:'Arteriyel tromboembolizm çok ağrılıdır; ağrı stres ve solunum hızını artırır.',st(){return [S.pain<=40,'Şu an: '+vit().agr[0]]}},iv:IVP},
+ lab(k,row){let h='',hint='';const lac=Math.max(1.5,6-(S.perf-45)*0.08),pH=7.36-(lac-1.5)*0.03;
+  if(k==='glu')h=row('Glukoz',Math.round(S.glu)+' mg/dL','70–120','h');
+  if(k==='elec'){h=row('K⁺','6.1 mEq/L','3.5–5.8','h')+row('pH',pH.toFixed(2),'7.31–7.46',pH<7.31?'l':'')+row('Laktat',lac.toFixed(1)+' mmol/L','<2.5','h')+row('Na⁺','150 mEq/L','147–162');hint='Hafif hiperkalemi: iskemik kaslardan potasyum salınıyor. Reperfüzyonda ani yükselebilir; izlemek gerekir.'}
+  if(k==='hem')h=row('HCT','45.6 %','24–45','h')+row('WBC','22.0 ×10³/µL','5.5–19.5','h')+row('Nötrofil','84 %','35–75','h')+row('PLT','150 ×10³/µL','300–800','l');
+  if(k==='bio')h=row('CK','45000 U/L','50–450','h')+row('AST','850 U/L','10–50','h')+row('ALT','250 U/L','10–80','h')+row('BUN','45 mg/dL','16–36','h')+row('CREA','2.2 mg/dL','0.8–1.8','h')+row('K⁺','6.1 mEq/L','3.5–5.8','h');
+  return [h,hint]},
+ tfast:()=>`Göğüs üstü yatarken yapıldı. ${fx('ode','Her iki hemitoraksta yaygın, birleşen B-çizgileri (ıslak akciğer).')} Az miktarda plevral sıvı. <b>Sol atriyum belirgin büyük</b> (LA:Ao oranı yüksek). Pnömotoraks yok.`,
+ abc:v=>`<b>A</b> havayolu açık · <b>B</b> ${fx('ode',v.pat[0].toLowerCase())} · <b>C</b> ön bacaklarda nabız hızlı ve zayıf (~${v.hr}/dk), <b>femoral nabızlar alınamıyor</b>; mukoza ${fx('ode',v.muk[0].toLowerCase())} · bilinç ${v.bil[0].toLowerCase()}. Arka pati yastıkları soğuk ve morumsu, ${fx('agr','arka bacak kasları sert ve çok ağrılı')}. Gallop ritmi duyuluyor.`,
+ ne:()=>`"Dün gece koltukta uyurken birden ${fx('agr','çok acı bir çığlık attı')}, yere düştü ve arka bacaklarını sürüklemeye başladı. O zamandan beri ${fx('ode','ağzı açık soluyor')}."`,
+ act:{
+  o2(){if(S.o2)return toast('Oksijen zaten veriliyor.');S.o2=true;S.good.add('o2');advance(1,1);R('Oksijen (flow-by)','Hasta tolere ediyor.')},
+  furo(){const r=route('furo');if(!r)return;S.furo.push({at:S.t,on:r==='IM'?10:5});S.good.add('furo');advance(1,1);R('Furosemid',r==='IM'?'Damar yolu yok; <b>IM</b> uygulandı. Etkisi IV\'ye göre biraz daha geç başlar (10–15 dk). Dispneik kediyi kateter için tutmamak doğru bir tercih.':'IV verildi. Etkisi 5–10 dk içinde başlar.')},
+  anal(){const r=route('anal');if(!r)return;S.anal=S.t+(r==='IM'?100:90);S.good.add('anal');advance(1,1);R('Analjezi (opioid)',r==='IM'?'Damar yolu yok; IM uygulandı. ATE ağrısı çok şiddetlidir; ağrı azaldıkça stres ve solunum hızı da düşer.':'IV verildi. Ağrı azaldıkça stres ve solunum hızı da düşer.')},
+  sed(){const r=route('sed');if(!r)return;S.sed=S.t+45;S.good.add('sed');advance(1,1);R('Sedasyon (hafif)',(r==='IM'?'IM uygulandı. ':'')+'Hasta sakinleşti; stres azaldıkça soluk alıp verişi düzenleniyor.')},
+  tora(){if(S.tora)return toast('Torasentez zaten yapıldı.');S.tora=true;S.stress+=15;ETK('Torasentez','Plevral sıvı az; asıl sorun akciğer ödemi. Gereksiz tutma ve stres.');advance(5,1);R('Torasentez','Az miktarda açık sarı sıvı alındı. Solunumda belirgin rahatlama olmadı; hasta işlem sırasında çok strese girdi.','w')},
+  kort(){if(needIV())return;ETK('Kortikosteroid','Kalp yetmezliğinde sıvı tutulumunu artırıp tabloyu kötüleştirebilir.');S.edema+=5;advance(1,1);R('Kortikosteroid','IV verildi.','w')},
+  bronk(){const r=route('bronk');if(!r)return;ETK('Bronkodilatör','Bronkospazm yok; taşikardiyi artırır.');S.stress+=3;advance(1,1);R('Bronkodilatör','Kalp hızı biraz arttı.')},
+  isit(){if(S.warm)return toast('Isıtma zaten yapılıyor.');S.warm=true;S.good.add('isit');advance(1,1);R('Aktif ısıtma','Gövde battaniye ve ısıtma pediyle ısıtılıyor; iskemik arka bacaklara doğrudan ısı uygulanmıyor.')},
+  pos(){if(S.pos)return toast('Hasta zaten göğüs üstü.');S.pos=true;advance(1,1);R('Göğüs üstü pozisyon','Hasta kendi tercih ettiği göğüs üstü pozisyonda bırakıldı.')}
+ },
+ fluidMist:{iso:['Sıvı','Kalp yetmezliğinde sıvı akciğer ödemini artırır; ATE kedisinde sıvı verilmez (ya da çok dikkatli verilir).'],k:['Sıvı','Kalp yetmezliğinde sıvı akciğer ödemini artırır.'],d5:['Sıvı','Kalp yetmezliğinde sıvı akciğer ödemini artırır.']},
+ onFluid(){rec('Dikkat','Sıvı başladıktan sonra raller belirginleşebilir. Kalp yetmezliği olan hastada sıvının akciğere etkisini izleyin.','uy','--c-kit','--t-kit','w')},
+ G:{o2:'Oksijen hemen başlandı',furo:'Furosemid ile akciğer ödemi azaltıldı',anal:'ATE ağrısı için güçlü analjezi',sed:'Hafif sedasyonla stres azaltıldı',min:'Minimal tutma',tfast:'TFAST ile ödem ve büyük sol atriyum görüldü',iv:'Damar yolu hasta rahatladıktan sonra açıldı',isit:'Aktif ısıtma',ecg:'EKG ile ritim izlendi'},
+ okTxt:'Solunum ve ağrı kontrol altında. Sıradaki adımlar: EKO, antitrombotik tedavi ve prognoz konuşması.',
+ ideal:'Oksijen → minimal tutma → furosemid (damar yolu yoksa IM) → güçlü analjezi (IM olabilir) → gerekirse hafif sedasyon → TFAST → hasta rahatlayınca damar yolu → sıvı YOK → ısıtma → yeniden değerlendir.'},
+
+/* ───────── ASTIM KRİZİ ───────── */
+asthma:{title:'Felin astım krizi',pt:['Bulut','Tekir · 3 y · D, kısır','BULUT'],start:[19,5],dysp:true,im:['bronk','kort','sed'],
+ blurb:'Status astmatikus; ekspiratuvar efor, hırıltı, siyanoz.',
+ init:()=>({oxy:33,fat:0,bron:82,perf:70,pain:20,stress:65,temp:38.9,glu:140,bronkAt:-1,kortAt:-1,tfast:false,tora:false,furoAt:-1,rebound:false}),
+ arrive:['Bulut taşıma çantasında getirildi. Çömelmiş, boynunu uzatmış, ağzı açık soluyor. Her nefes verişte karnını kasıyor; hırıltı uzaktan duyuluyor. Dili morumsu.','Hasta krizde. Tam muayene, röntgen ve spesifik anamnez stabilizasyondan sonra açılacak. TFAST krizde yapılabilir.'],
+ owner:['"Yeni bir kedi kumu almıştık, lavanta kokulu… ondan mı oldu?"','"Daha önce öksürüyordu ama hiç böyle olmamıştı."','"Boğulacak gibi, hocam lütfen…"','"Halıyı da yeni şampuanla yıkadık, onu da söyleyeyim."'],
+ bFloor:()=>S.kortAt>=0&&S.t-S.kortAt>12?10:40,
+ oxyT(){let t=88-S.bron*0.8;if(S.o2)t+=20;if(S.stress>60)t-=10;else if(S.stress<30)t+=3;if(S.tora)t-=6;return t-S.fat},
+ vit(){let hr=150+S.stress*0.6+(S.bronkAt>=0&&S.t-S.bronkAt<20?15:0);if(S.oxy<18)hr-=(18-S.oxy)*9;hr=Math.round(cl(hr,0,260));const rr=Math.round(22+(100-S.oxy)*0.42+S.bron*0.08);
+  const sc=Math.min(S.oxy+30,S.perf+25);
+  return {hr,rr,bil:lvl([[70,'Alert, huzursuz','good',3],[48,'Panik, ürkek','warn',2],[28,'Stuporöz','bad',1],[-1e9,'Komatöz','bad',0]],sc),muk:mukOxy(S.oxy,S.perf),
+   pat:S.bron>60?['Ağız açık, ekspiratuvar efor, hırıltı','bad',0]:S.bron>40?['Ekspiratuvar efor, hırıltı','warn',1]:S.bron>25?['Hafif ekspiratuvar efor','warn',2]:['Rahat, burundan','good',3],nob:['Yok','',2],agr:['Yok','good',2]}},
+ tick(f){S.fat=Math.max(0,S.fat+(S.oxy<35?0.35:-0.3));
+  let db=0.2;if(S.bronkAt>=0){const a=S.t-S.bronkAt;if(a>2&&a<=14)db-=3;else if(a>30&&S.kortAt<0&&S.bron<C.bFloor()+20){db+=0.5;if(!S.rebound&&S.kortAt<0){S.rebound=true;rec('Hasta başı gözlem',`Bronkodilatörden sonra rahatlamıştı ama ${fx('bron','ekspiratuvar efor yeniden artıyor')}. Bronkodilatörün etkisi kısa sürer; havayolu inflamasyonu devam ediyor.`,'mu','--c-mu','--t-mu','w')}}}
+  if(S.kortAt>=0){const a=S.t-S.kortAt;if(a>12&&a<=60)db-=1.2}
+  if(S.stress>60)db+=0.15;S.bron=cl(S.bron+db,C.bFloor(),100);
+  S.oxy+=(C.oxyT()-S.oxy)*0.14;
+  if(S.furoAt>=0){const a=S.t-S.furoAt;if(a>3&&a<=15)S.perf-=0.6}
+  if(f.bIso)S.perf+=0.5;
+  S.stress=cl(S.stress+(sed()?-1.2:0)+(S.oxy<35?0.2:-0.15),10,95);S.perf=cl(S.perf,0,92);S.oxy=cl(S.oxy,0,90)},
+ check(){if(S.oxy<=8)return 'Solunum arresti · şiddetli bronkospazm';if(S.perf<=6)return 'Dolaşım kollapsı';if(S.oxy>=62&&C.vit().rr<=45&&S.bron<=25)return 'stable'},
+ idle(n){if(n>=5&&!S.o2)ETK('Oksijensiz bekleme',`${S.t-n}–${S.t}. dk arasında siyanotik hasta oksijensiz bekledi.`)},
+ P:{oxy:{s:'Hipoksemi',t:'Hipoksemi',d:'Siyanoz ve ağız açık solunum ağır hipoksemiyi gösterir; oksijenlenme sağlanmalı, solunum hızı düşmeli.',st(){const v=vit();return [S.oxy>=62&&v.rr<=45,`Mukoza: ${v.muk[0].split(' · ')[0]} · solunum ${v.rr}/dk`]}},
+  bron:{s:'Bronkospazm',t:'Bronkospazm',d:'Ekspiratuvar efor ve yaygın hırıltı alt havayolu daralmasını gösterir; bronkospazm kalıcı olarak çözülmeli.',st(){return [S.bron<=25,'Şu an: '+vit().pat[0]]}}},
+ lab(k,row){let h='',hint='';const pco2=Math.round(36+(S.bron-30)*0.25),pH=7.4-(pco2-40)*0.008;
+  if(k==='glu')h=row('Glukoz',Math.round(S.glu)+' mg/dL','70–120','h');
+  if(k==='elec'){h=row('pH',pH.toFixed(2),'7.31–7.46',pH<7.31?'l':'')+row('pCO₂ (venöz)',pco2+' mmHg','33–45',pco2>45?'h':'',pco2>45?'bron':0)+row('Laktat','1.9 mmol/L','<2.5')+row('K⁺','3.9 mEq/L','3.5–5.8');if(pco2>45)hint='Hiperkapni: hava hapsi (air trapping) nedeniyle CO₂ atılamıyor.'}
+  if(k==='hem')h=row('WBC','14.2 ×10³/µL','5.5–19.5')+row('Eozinofil','14 %','0–12','h')+row('HCT','42 %','24–45');
+  if(k==='bio')h=row('ALT','55 U/L','10–80')+row('BUN','24 mg/dL','16–36')+row('CREA','1.3 mg/dL','0.8–1.8')+row('Glukoz',Math.round(S.glu)+' mg/dL','70–120','h');
+  return [h,hint]},
+ tfast:'Göğüs üstü yatarken yapıldı. <b>Her iki tarafta A-çizgileri; B-çizgisi yok.</b> Plevral ve perikardiyal sıvı yok, kayma işareti mevcut. Kalp boyutu normal görünüyor. <b>Ödem ya da efüzyon bulgusu yok.</b>',
+ abc:v=>`<b>A</b> havayolu açık, stridor yok · <b>B</b> ${fx('oxy',v.pat[0].toLowerCase())}; oskültasyonda ${fx('bron','yaygın ekspiratuvar hırıltı (wheeze)')} · <b>C</b> nabız güçlü, ~${v.hr}/dk; mukoza ${fx('oxy',v.muk[0].toLowerCase())} · bilinç ${v.bil[0].toLowerCase()}.`,
+ ne:()=>`"Birkaç gündür ${fx('bron','kuru kuru öksürüyordu')}. Yarım saat önce birden nefes alamaz oldu, ağzını açtı, ${fx('oxy','dili morardı')}."`,
+ act:{
+  o2(){if(S.o2)return toast('Oksijen zaten veriliyor.');S.o2=true;S.good.add('o2');advance(1,1);R('Oksijen (flow-by)','Hasta tolere ediyor.')},
+  bronk(){const r=route('bronk');if(!r)return;if(S.bronkAt>=0&&S.t-S.bronkAt<15)return toast('Bronkodilatörün etkisi henüz sürüyor.');S.bronkAt=S.t;S.good.add('bronk');advance(1,1);R('Bronkodilatör',(r==='IM'?'Damar yolu yok; IM/SC uygulandı. ':'IV verildi. ')+'Bronkospazmı hızla çözer; etkisi kısa sürelidir.')},
+  kort(){const r=route('kort');if(!r)return;if(S.kortAt>=0)return toast('Kortikosteroid zaten verildi.');S.kortAt=S.t;S.good.add('kort');advance(1,1);R('Kortikosteroid',(r==='IM'?'Damar yolu yok; IM uygulandı. ':'IV verildi. ')+'Havayolu inflamasyonunu baskılar; etkisi daha yavaş (15–30 dk) başlar ama kalıcıdır.')},
+  sed(){const r=route('sed');if(!r)return;S.sed=S.t+40;S.good.add('sed');advance(1,1);R('Sedasyon (hafif)',(r==='IM'?'IM uygulandı. ':'')+'Panik azaldı.')},
+  furo(){if(needIV())return;S.furoAt=S.t;ETK('Furosemid','TFAST\'ta ödem yok; astımda diüretik dehidrasyon yapar, bronkospazmı çözmez.');advance(1,1);R('Furosemid','IV verildi. Solunumda değişiklik yok.')},
+  tora(){if(S.tora)return toast('Torasentez zaten denendi.');S.tora=true;S.stress+=18;ETK('Torasentez','Plevral sıvı/hava yok; gereksiz invaziv işlem ve ciddi stres.');advance(5,1);R('Torasentez','Hava ya da sıvı gelmedi. Hasta işlem sırasında panikledi, siyanozu derinleşti.','w')},
+  isit(){ETK('Aktif ısıtma','Hasta hipotermik değil (38.9 °C); ısıtma stres ve hipertermi riski yaratır.');S.stress+=4;advance(1,1);R('Aktif ısıtma','Hasta ısıtma pedinden kaçmaya çalışıyor.')}
+ },
+ fluidMist:{k:['Potasyumlu idame','Endikasyon yok.'],d5:['%5 dekstroz','Endikasyon yok.']},
+ G:{o2:'Oksijen hemen başlandı',bronk:'Bronkodilatör ile bronkospazm çözüldü',kort:'Kortikosteroid ile kalıcı kontrol sağlandı',min:'Minimal tutma ile panik azaltıldı',sed:'Hafif sedasyon',tfast:'TFAST ile ödem/efüzyon dışlandı'},
+ okTxt:'Bronkospazm çözüldü, hasta rahatladı. Sıradaki adımlar: tetikleyicinin (parfümlü kum, şampuan) uzaklaştırılması, röntgen, uzun dönem tedavi.',
+ ideal:'Oksijen → minimal tutma → bronkodilatör (hızlı ama kısa etkili) → kortikosteroid (yavaş ama kalıcı) → gerekirse hafif sedasyon → TFAST ile ödem/efüzyonu dışla → yeniden değerlendir. Damar yolu, hasta rahatlamadan zorlanmaz.'}
+};
+
+/* ══════════════ MOTOR ══════════════ */
+const MENU={
+ deg:{p:'Krizde sadece hızlı bakış, kısa anamnez ve minimal stresli görüntüleme yapılabilir.',it:[['abc','Hızlı değerlendirme','ABC · 1 dk'],['ne','"Ne oldu?"','kısa anamnez'],['tfast','Toraks POCUS (TFAST)','göğüs üstü · 2 dk'],['ecg','EKG bağla','opsiyonel · 1 dk'],['isi','Vücut ısısı ölç','rektal · 1 dk'],['mu','Tam muayene','kriz sırasında kilitli',1],['go','Röntgen / USG','kriz sırasında kilitli',1],['sp','Spesifik anamnez','kriz sırasında kilitli',1]]},
+ sol:{p:'Oksijen ve plevral işlemler.',it:[['o2','Oksijen','flow-by'],['tora','Torasentez','5 dk'],['bronk','Bronkodilatör']]},
+ siv:{p:'Damar yolu, sıvı tipi ve uygulama şekli. Doz yok.',it:[['iv','IV kateter','2–5 dk'],['sc','SC sıvı','3 dk']],fluid:1},
+ il:{p:'Grup adıyla; doz yok. Damar yolu yoksa bazı ilaçlar IM verilebilir.',it:[['furo','Furosemid'],['sed','Sedasyon'],['anal','Analjezi','opioid'],['ca','Kalsiyum glukonat'],['dex','Dekstroz bolus'],['ins','İnsülin + dekstroz'],['kort','Kortikosteroid'],['antik','Antikonvülzan']]},
+ is:{p:'Pozisyon ve girişimsel işlemler.',it:[['pos','Göğüs üstü pozisyon','ön taraf yukarı'],['min','Minimal tutma','stresi azaltır'],['isit','Aktif ısıtma'],['sist','Sistosentez','dekompresyon'],['kat','Üretral kateter','sedasyon ister']]},
+ lab:{p:'Örnek gönderilir, sonuç süre sonunda dosyaya düşer. Bu arada müdahaleye devam edebilirsiniz.',it:Object.entries(LABS).map(([k,v])=>['L:'+k,v[0],v[1]+' dk'])}
+};
+const NAMES={};Object.values(MENU).forEach(m=>m.it.forEach(([k,t])=>NAMES[k]=t));
+const DEF={
+ abc(){advance(1,1);R('Hızlı değerlendirme (ABC)',C.abc(vit()))},
+ ne(){S.neAsked=true;R('"Ne oldu?"',`<span class="q">${typeof C.ne==='function'?C.ne():C.ne}</span>`)},
+ ecg(){if(S.ecg)return toast('EKG zaten bağlı.');S.ecg=true;S.good.add('ecg');advance(1,1);R('EKG bağlandı','Klips elektrotlar takıldı. Lead II: '+(C.ecgTxt?C.ecgTxt():'sinüs taşikardisi.'))},
+ tfast(){if(S.tfast)return toast('TFAST zaten yapıldı.');S.tfast=true;S.good.add('tfast');advance(2,1);R('Toraks POCUS (TFAST)',typeof C.tfast==='function'?C.tfast():C.tfast,'g')},
+ isi(){S.stress+=C.dysp?5:2;advance(1,1);S.good.add('isi');S.tAt=S.t;S.tLast=S.temp;R('Vücut ısısı ölçüldü',`Rektal: ${S.temp<37.5?fx('temp',S.temp.toFixed(1)+' °C'):'<b>'+S.temp.toFixed(1)+' °C</b>'} (ref 38.0–39.2).${C.dysp?' Ölçüm sırasında hasta huzursuzlandı.':''}`)},
+ mu(){toast('Tam muayene şu an yapılamıyor: hasta tutulmaya ve palpasyona izin vermiyor. Önce stabilize edin.')},
+ go(){toast('Röntgen/USG şu an yapılamıyor: pozisyona yatırmak ve tutmak bu durumda arrest riski taşır. Krizde sadece TFAST yapılabilir.')},
+ sp(){toast('Sahip detaylı sorulara cevap verecek durumda değil; hasta öncelikli. Önce stabilize edin.')},
+ iv(){if(S.iv)return toast('Damar yolu zaten açık.');const d=S.perf<35?5:3;let w=false;
+  if(C.dysp&&!S.o2){S.stress+=22;if('oxy' in S)S.oxy-=8;w=true;ETK('Oksijensiz kateter','Dispneik kedi oksijen verilmeden tutuldu; stres solunumu daha da bozdu.')}else S.stress+=6;
+  advance(d,1);S.iv=true;S.good.add('iv');R('IV kateter',`Sefalik vene kateter yerleştirildi (${d} dk).${w?' Tutulurken hasta çırpındı, mukozası morardı.':''}`,w?'w':'')},
+ sc(){ETK('SC sıvı','Deri altı sıvı krizde işe yaramaz; süre kaybı.');advance(3,1);R('SC sıvı','Deri altında birikti, emilim görünmüyor.','w')},
+ min(){S.stress=Math.max(10,S.stress-18);S.good.add('min');advance(1,1);R('Minimal tutma','Hasta sessiz bir köşede, minimal temasla bırakıldı.')},
+ anal(){if(needIV())return;S.anal=S.t+90;S.good.add('anal');advance(1,1);R('Analjezi (opioid)','Ağrı azalıyor.')},
+ isit(){if(S.warm)return toast('Isıtma zaten yapılıyor.');if(S.temp<37.8){S.warm=true;S.good.add('isit');advance(1,1);R('Aktif ısıtma','Isıtma pedi ve battaniye.')}else{ETK('Aktif ısıtma','Hasta hipotermik değil.');advance(1,1);R('Aktif ısıtma','Hasta hipotermik değil.')}},
+ o2(){if(S.o2)return toast('Oksijen zaten veriliyor.');S.o2=true;advance(1,1);R('Oksijen (flow-by)','Hasta tolere ediyor.')},
+ pos(){if(S.pos)return toast('Zaten bu pozisyonda.');S.pos=true;advance(1,1);R('Göğüs üstü pozisyon','Hasta göğüs üstü yatırıldı. Belirgin bir değişiklik yok.')}
+};
+const IVNEED=['ca','dex','ins','kort','antik','furo','sed','bronk'];
+function act(k){if(C.act[k])return C.act[k]();if(DEF[k])return DEF[k]();
+  if(IVNEED.includes(k)&&!route(k))return;const n=NAMES[k]||k;ETK(n,'Bu tabloda endikasyonu yok; etkisiz.');S.stress+=(k==='sist'||k==='kat')?10:0;advance(k==='sist'?3:k==='kat'?5:1,1);R(n,'Belirgin bir değişiklik yok.')}
+
+function pick(k){CK=k;C=CASES[k];try{localStorage.setItem('vtx-kriz-case',k)}catch(e){}init()}
+function init(){
+  S=Object.assign({t:0,iv:false,ecg:false,o2:false,pos:false,warm:false,sed:-1,anal:-1,boli:[],fluids:[],fid:0,dead:false,stable:false,labs:[],mist:[],good:new Set(),last:null,prevObs:null,own:0,n:0,recs:[],tAt:-1,tLast:null,found:new Set(),ivHint:false},C.init());
+  START=new Date();START.setHours(C.start[0],C.start[1],0,0);
+  $('pn').textContent=C.pt[0];$('ps').textContent=C.pt[1];$('mName').textContent=C.pt[2];document.title='VetTEX Kriz · '+C.title;
+  $('recs').innerHTML='';closeSheet();$('trend').textContent='';
+  rec('Hasta geldi',`<span class="q">${C.arrive[0]}</span>`,'kisi','--c-an','--t-an','w');
+  rec('Monitöre alındı',C.arrive[1],'mu','--c-mu','--t-mu');
+  $('kz').textContent='KRİZ';$('kz').className='kz';render(true);
+}
+const vit=()=>C.vit();
+const effK=()=>C.effK?C.effK():4.6;
+function tick(){
+  S.t++;
+  const run=S.fluids.filter(f=>f.on),f={iso:run.some(x=>x.type==='iso'),k:run.some(x=>x.type==='k'),d5:run.some(x=>x.type==='d5'),bIso:0,bK:0,bD5:0};
+  S.boli.forEach(b=>{const a=S.t-b.at;if(a>0&&a<=10){if(b.type==='iso')f.bIso=1;if(b.type==='k')f.bK=1;if(b.type==='d5')f.bD5=1}});
+  C.tick(f);
+  if(C.P.iv&&!S.iv&&!S.ivHint&&Object.entries(C.P).every(([k,p])=>k==='iv'||p.st()[0]!==false)){S.ivHint=true;rec('Hasta başı gözlem',`Hasta toparlanıyor ama sıvı ve ilaç tedavisini sürdürmek için ${fx('iv','damar yolu gerekiyor')}.`,'mu','--c-mu','--t-mu','w')}
+  S.labs.forEach(l=>{if(!l.done&&S.t>=l.ready){l.done=true;labRec(l.k)}});
+  if(!S.dead&&!S.stable&&S.t%9===0&&S.own<C.owner.length)rec('Hasta sahibi',`<span class="q">${C.owner[S.own++]}</span>`,'kisi','--c-an','--t-an','',1);
+  const r=C.check();
+  if(r==='stable'){stabilize();return false}if(r){die(r);return false}
+  return true;
+}
+function advance(n,quiet){
+  if(S.dead||S.stable)return;
+  const b=vit(),bK=S.K;for(let i=0;i<n;i++)if(!tick())break;
+  if(!quiet&&!S.dead&&!S.stable){const a=vit();C.idle&&C.idle(n,bK);$('trend').textContent=`son ${n} dk · HR ${b.hr}→${a.hr} · RR ${b.rr}→${a.rr}`}
+  render();
+}
+function labRec(k){
+  const ab=[];const row=(n,v,r,fl,pr)=>{const vv=pr?fx(pr,v):v;if(fl)ab.push(pr?fx(pr,`${n} ${v.split(' ')[0]}${fl==='h'?'↑':'↓'}`):`${n} ${v.split(' ')[0]}${fl==='h'?'↑':'↓'}`);return `<tr><td>${n}</td><td class="${fl||''}">${vv}</td><td>${r}</td></tr>`};
+  const [h,hint]=C.lab(k,row);if(k==='elec')S.good.add('elec');
+  rec(LABS[k][0]+' sonucu',`<table class="lt">${h}</table>${hint?`<div class="hint">${hint}</div>`:''}`,'lab','--c-lab','--t-lab','',0,ab.length?ab.join(' · '):'Değerler referans aralığında');
+}
+function orderLab(k){if(S.labs.some(l=>l.k===k&&!l.done))return toast(`${LABS[k][0]} zaten çalışıyor.`);S.labs.push({k,ready:S.t+LABS[k][1],done:false});
+  const hold=C.dysp&&!S.o2;if(hold)S.stress+=6;
+  rec(LABS[k][0]+' istendi',`Kan alındı, cihaza yüklendi. Sonuç yaklaşık ${LABS[k][1]} dk sonra.${hold?' Kan alırken hasta tutulunca solunumu belirgin kötüleşti.':''}`,'lab','--c-lab','--t-lab');advance(0,1)}
+function giveFluid(){const {type,mode}=sel;const fm=C.fluidMist&&C.fluidMist[type];if(fm)ETK(...fm);
+  if(type==='d5'&&!fm)ETK('%5 dekstroz','Serbest su gibi davranır, damar içinde kalmaz; şoku düzeltmez.');
+  if(type==='iso'&&!fm)S.good.add('iso');
+  if(mode==='bolus'){S.boli.push({type,at:S.t});R(FN[type]+' · bolus','Başlandı. Etkisini görmek için bekleyip yeniden değerlendirin.')}
+  else{if(S.fluids.some(f=>f.on&&f.type===type))return toast('Bu sıvı zaten akıyor.');S.fluids.push({id:++S.fid,type,on:true,at:S.t});R(FN[type]+' · idame','İnfüzyon pompasında akmaya başladı.')}
+  C.onFluid&&C.onFluid();advance(1,1);closeSheet();
+}
+
+/* ── sheet ── */
+function openCat(c){if(S.dead||S.stable)return;cur=c;fileOpen=false;const m=MENU[c];$('shT').textContent=CAT[c][0];$('shP').textContent=m.p;
+  let h=m.it.map(([k,t,s,lk])=>`<button type="button" class="row${lk?' lk':''}" data-k="${k}"><span class="chip" style="--c:var(${lk?'--muted':CAT[c][2]});--t:var(${lk?'--rule-soft':CAT[c][3]})">${ic(lk?I.kil:I[CAT[c][1]])}</span><span class="tx">${t}${s?`<small>${s}</small>`:''}</span><span class="go">${lk?'Kilitli':c==='lab'?'İste':'Uygula'}</span></button>`).join('');
+  if(m.fluid){const sg=(g,o)=>`<div class="seg">${o.map(([v,t])=>`<button type="button" data-g="${g}" data-v="${v}" aria-pressed="${sel[g]===v}">${t}</button>`).join('')}</div>`;
+    h+=`<div class="lbl">IV sıvı</div>${sg('type',[['iso','İzotonik kristaloid<br><small>RL / %0.9 NaCl</small>'],['k','Potasyumlu idame'],['d5','%5 dekstroz']])}${sg('mode',[['bolus','Bolus'],['idame','İdame (pompa)']])}<button type="button" class="btn" id="fGo">${S.iv?'Sıvıyı başlat':'Önce damar yolu açılmalı'}</button>`}
+  $('shB').innerHTML=h;$('sheet').classList.add('on');
+  $('shB').querySelectorAll('.row').forEach(b=>b.onclick=()=>{const k=b.dataset.k;closeSheet();if(k.startsWith('L:'))orderLab(k.slice(2));else act(k);render()});
+  $('shB').querySelectorAll('.seg button').forEach(b=>b.onclick=()=>{sel[b.dataset.g]=b.dataset.v;openCat(c)});
+  const fg=$('fGo');if(fg)fg.onclick=()=>{if(!S.iv){closeSheet();return toast('Önce damar yolu açılmalı (IV kateter).')}giveFluid();render()};
+}
+function closeSheet(){$('sheet').classList.remove('on')}
+$('scrim').onclick=()=>{if(!S.dead&&!S.stable)closeSheet()};$('shX').onclick=closeSheet;
+function openPicker(first){fileOpen=false;$('shT').textContent='Kriz vakası seç';$('shP').textContent='Mock-up · değerler taslaktır, klinik referans değildir · doz yok';
+  $('shB').innerHTML=Object.entries(CASES).map(([k,c])=>`<button type="button" class="row" data-c="${k}"><span class="chip" style="--c:var(--red);--t:var(--iod-t)">${ic(I.uy)}</span><span class="tx">${c.title}<small>${c.pt[0]} · ${c.pt[1]}</small><small style="color:var(--ink-2)">${c.blurb}</small></span><span class="go">${k===CK&&!first?'Baştan':'Başla'}</span></button>`).join('');
+  $('sheet').classList.add('on');$('shB').querySelectorAll('[data-c]').forEach(b=>b.onclick=()=>pick(b.dataset.c))}
+
+/* ── son ── */
+function stabilize(){S.stable=true;$('kz').textContent='STABİL';$('kz').className='kz ok';rec('Hasta stabilize oldu',window.__KRIZ?`${S.t}. dk. Hasta tanı ve ileri tetkike uygun hale geldi.`:`${S.t}. dk. Gerçek oyunda kilitli menüler açılır ve vaka normal tanı akışıyla devam eder.`,'mu','--c-mu','--t-mu','g');render();const s0=S;setTimeout(()=>{if(S===s0)(C.after==='hernia'&&!window.__KRIZ?xrayStep:()=>report(true))()},500)}
+function die(why){S.dead=true;$('kz').textContent='EXİTUS';$('kz').className='kz ex';rec('Exitus',why,'uy','--c-kit','--t-kit','w');render();const s0=S;setTimeout(()=>{if(S===s0)report(false,why)},500)}
+function xrayStep(){fileOpen=false;$('shT').textContent='Stabil · sıradaki adım';$('shP').textContent='Gerçek oyunda vaka normal akışla devam eder. Burada sadece toraks röntgeni denenebilir.';
+  const o=(v,t,s)=>`<button type="button" class="row" data-x="${v}"><span class="chip" style="--c:var(--c-go);--t:var(--t-go)">${ic(I.sol)}</span><span class="tx">${t}<small>${s}</small></span><span class="go">Çek</span></button>`;
+  $('shB').innerHTML=`<p class="empty" style="margin:8px 0">Toraks röntgeni hangi pozisyonda çekilsin?</p>${o('lat','Sağ lateral','yan yatar')}${o('vd','Ventrodorsal (VD)','sırt üstü')}${o('dv','Dorsoventral (DV)','göğüs üstü')}`;
+  $('sheet').classList.add('on');
+  $('shB').querySelectorAll('[data-x]').forEach(b=>b.onclick=()=>{const x=b.dataset.x;
+    if(x==='vd'){ETK('VD pozisyon','Diyafragmatik hernide sırt üstü yatırmak karın organlarını göğse daha çok iter; solunum arresti riski. Lateral ya da DV seçilmeli.');rec('Toraks röntgeni (VD) denemesi','Kedi sırt üstü yatırılınca mukoza hızla morardı, solunum durma noktasına geldi. Pozisyon hemen bırakıldı. Çekim yapılamadı.','sol','--c-go','--t-go','w')}
+    else{S.good.add('xr');rec(`Toraks röntgeni (${x==='lat'?'sağ lateral':'DV'})`,'<b>Sol hemitoraksta bağırsak gaz gölgeleri.</b> Kalp gölgesi sağa deviye. Diyafram çizgisi solda kaybolmuş. Pnömotoraks yok.','sol','--c-go','--t-go','g')}
+    report(true)})}
+function report(ok,why){
+  const seen=new Set(),mi=S.mist.filter(m=>!seen.has(m[0])&&seen.add(m[0]));
+  fileOpen=false;$('shT').textContent='Kriz özeti · '+C.title;$('shP').textContent='Gerçek oyunda bu bölüm vaka sonu karnesine eklenir.';
+  $('shB').innerHTML=`<p class="big">${ok?`Stabil · ${S.t}. dk`:`Exitus · ${S.t}. dk`}</p><p class="empty">${ok?C.okTxt:why}</p>
+  <div class="lbl">Problem listesi</div><ul class="kl">${Object.entries(C.P).map(([id,P])=>{const [ok]=P.st();return `<li><span class="tag ${S.found.has(id)?'ok':'no'}">${S.found.has(id)?'bulundu':'bulunamadı'}</span>${P.t}${ok===true?' · çözüldü':ok===false?' · <b>çözülmedi</b>':''}</li>`}).join('')}</ul>
+  <div class="lbl">Doğru adımlar</div><ul class="kl">${[...S.good].filter(k=>C.G[k]).map(k=>`<li><span class="tag ok">✓</span>${C.G[k]}</li>`).join('')||'<li class="empty">—</li>'}</ul>
+  <div class="lbl">Hatalar</div><ul class="kl">${mi.map(m=>`<li><span class="tag no">${m[0]}</span>${m[1]}</li>`).join('')||'<li class="empty">Hata yok.</li>'}</ul>
+  <div class="lbl">Taslak ideal akış</div><p style="font-size:14px;margin:4px 0">${C.ideal}</p>
+  <button type="button" class="btn" id="again">Tekrar dene</button><button type="button" class="btn gh" id="other">Başka vaka seç</button><button type="button" class="btn gh" id="look">Dosyaya bak</button>`;
+  if(window.__KRIZ){const P=Object.entries(C.P).map(([id,P])=>{const [o]=P.st();return {t:P.t,found:S.found.has(id),solved:o===true}});
+    const pay={ok,t:S.t,why:why||'',title:C.title,okTxt:C.okTxt,ideal:C.ideal,problems:P,good:[...S.good].filter(k=>C.G[k]).map(k=>C.G[k]),mist:mi,neAsked:!!S.neAsked};
+    $('shT').textContent=ok?'Hasta stabilize oldu':'Hasta kaybedildi';$('shP').textContent=ok?'Kriz özeti vaka sonu karnesine eklenecek. Şimdi vakaya normal şekilde devam et: anamnez, muayene, tetkik ve tanı.':'Kriz özeti aşağıda.';
+    const bx=$('shB');bx.querySelectorAll('.btn').forEach(b=>b.remove());bx.insertAdjacentHTML('beforeend',`<button type="button" class="btn" id="gdone">${ok?'Vakaya devam et':'Vakalara dön'}</button>`);
+    $('sheet').classList.add('on');$('gdone').onclick=()=>{try{parent.VTXKriz.done(ok?'stable':'dead',pay)}catch(e){}};return}
+  $('sheet').classList.add('on');$('again').onclick=init;$('look').onclick=closeSheet;$('other').onclick=()=>openPicker()}
+
+/* ── hedefler ── */
+function renderGoals(){const f=[...S.found];const st=$('fxs');st.textContent=f.map(id=>`.fx[data-p="${id}"]{background:var(--iod-t)}.fx[data-p="${id}"]::after{content:" ✓";font-weight:700}`).join('');
+  $('goals').innerHTML='<b>Problem listesi</b>'+(f.length?f.map(id=>{const [ok]=C.P[id].st();return `<span class="gl ${ok===true?'ok':ok===false?'no':''}"><i></i>${C.P[id].s}</span>`}).join(''):'<span class="gh2">Boş · kayıtlardaki kırmızı bulgulara dokun</span>')}
+function openGoals(){fileOpen=false;const f=[...S.found];$('shT').textContent='Problem listesi';$('shP').textContent='Kayıtlardaki kırmızı bulgulara dokunarak problem eklersin. Hasta, listede olsun olmasın, bütün problemleri çözülünce stabil sayılır.';
+  $('shB').innerHTML=f.length?f.map(id=>{const P=C.P[id],[ok,txt]=P.st();return `<div class="row" style="cursor:default"><span class="chip" style="--c:var(${ok===true?'--ok':ok===false?'--iod':'--muted'});--t:var(${ok===true?'--ok-t':ok===false?'--iod-t':'--rule-soft'})">${ok===true?'✓':ok===false?'✗':'…'}</span><span class="tx">${P.t}<small style="color:var(--ink-2)">${txt}</small><small>${P.d}</small></span></div>`}).join(''):'<p class="empty" style="margin:10px 0">Henüz problem eklenmedi. Hızlı değerlendirme, "Ne oldu?", TFAST ve tahlil sonuçlarında <span class="fx" style="pointer-events:none">kırmızı</span> yazılan bulgulara dokun.</p>';
+  $('sheet').classList.add('on')}
+function discover(id){if(!C.P[id]||S.dead||S.stable&&false)return;if(S.found.has(id)){openGoals();return}S.found.add(id);const P=C.P[id];
+  rec('Problem listesine eklendi',`<b>${P.t}</b> · ${P.d}`,'mu','--c-mu','--t-mu','g');render()}
+document.addEventListener('click',e=>{const t=e.target.closest('.fx');if(!t||!t.dataset.p||!S)return;e.preventDefault();e.stopPropagation();discover(t.dataset.p)},true);
+
+/* ── çizim ── */
+let tT=null;
+function toast(t){rec('Uyarı',t,'kil','--muted','--rule-soft','w')}
+const strip=h=>h.replace(/<span class="fx" data-p="(\w+)">([^<]*)<\/span>/g,'\u0001$1\u0002$2\u0003').replace(/<[^>]+>/g,' ').replace(/\s+/g,' ').trim().replace(/\u0001(\w+)\u0002([^\u0003]*)\u0003/g,'<span class="fx" data-p="$1">$2</span>');
+function recHTML(r){return `<div class="rec ${r.cl}"><div class="rh"><span class="chip" style="--c:var(${r.c});--t:var(${r.tt})">${ic(I[r.i]||I.mu)}</span><b>${r.t}</b><span class="no">${r.at}. dk</span></div><div class="rb">${r.b}</div></div>`}
+function rec(t,b,i,c,tt,cl='',quiet,sum){const r={t,b,i,c,tt,cl,at:S.t};S.recs.push(r);S.n++;
+  const d=document.createElement('div');d.innerHTML=recHTML(r);$('recs').prepend(d.firstChild);$('recN').textContent=S.n+' kayıt';
+  if(quiet){const m=$('last').querySelector('.more');if(m)m.textContent='Dosya '+S.n;return}
+  const L=$('last');L.className='strip last new '+(c==='--c-lab'?'l':cl);void L.offsetWidth;
+  L.innerHTML=`<span class="chip" style="--c:var(${c});--t:var(${tt})">${ic(I[i]||I.mu)}</span><span class="x"><b>${t}</b> · ${sum||strip(b)}</span><span class="more">Dosya ${S.n}</span>`;
+  if($('sheet').classList.contains('on')&&fileOpen)openFile()}
+let fileOpen=false;
+function openFile(){fileOpen=true;$('shT').textContent='Vaka dosyası';$('shP').textContent=window.__KRIZ?'Kriz sırasında yapılanlar':'Mock-up · değerler taslaktır, klinik referans değildir · doz yok';
+  $('shB').innerHTML=S.recs.slice().reverse().map(recHTML).join('');$('sheet').classList.add('on')}
+function openPumps(){fileOpen=false;const run=S.fluids.filter(f=>f.on);$('shT').textContent='İnfüzyon pompaları';$('shP').textContent='Akan sıvılar; durdurmak için dokunun.';
+  $('shB').innerHTML=run.map(f=>`<div class="row" style="cursor:default">${ic(I.siv).replace('class="vi"','class="vi drop"')}<span class="tx">${FN[f.type]}<small>idame · ${f.at}. dk'dan beri</small></span><button class="stop" type="button" data-s="${f.id}">Durdur</button></div>`).join('')||'<p class="empty">Akan sıvı yok.</p>';
+  $('shB').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{stopF(b.dataset.s);openPumps()});$('sheet').classList.add('on')}
+function stopF(id){const f=S.fluids.find(x=>x.id==id);if(!f||!f.on)return;f.on=false;cur='siv';R(FN[f.type]+' durduruldu','Pompa kapatıldı.');render()}
+function clk(){const d=new Date(START.getTime()+S.t*60000);return d.toTimeString().slice(0,5)}
+function render(first){
+  const v=vit();S.last=v;
+  $('clock').textContent=`${S.t} dk`;$('mClock').textContent=clk();
+  $('hr').textContent=S.dead?'0':v.hr;$('rr').textContent=S.dead?'0':v.rr;
+  $('hrLbl').textContent=S.ecg?'HR':'NABIZ';$('rrLbl').textContent=S.ecg?'RESP':'SOLUNUM';
+  $('naE').style.display=S.ecg?'none':'';$('naR').style.display=S.ecg?'none':'';$('ftE').textContent=S.ecg?'EKG: lead II':'EKG: kapalı';
+  $('nbHR').classList.toggle('alarm',S.dead||v.hr<140||v.hr>220);$('nbRR').classList.toggle('alarm',v.rr>40||v.rr<16);
+  const al=$('alarm');
+  if(S.dead){al.className='al hi';al.textContent=S.ecg?'ASİSTOLİ':'NABIZ ALINAMIYOR'}
+  else if(v.hr<140){al.className='al hi';al.textContent=`HR DÜŞÜK ${v.hr} < 140`+(v.rr>40?' · RESP YÜKSEK':'')}
+  else if(v.rr>40){al.className='al md';al.textContent=`RESP YÜKSEK ${v.rr} > 40`}
+  else{al.className='al';al.textContent=S.stable?'Alarm yok · hasta stabil':'Alarm yok'}
+  const nb=v.nob[0]!=='Yok';
+  const O=[['Bilinç',v.bil],['Solunum paterni',v.pat],['Mukoza · CRT',v.muk],nb?['Nöbet',v.nob]:['Ağrı',v.agr]],P=S.prevObs;
+  $('obs').innerHTML=O.map(([k,[t,c,s]],i)=>{const p=P&&P[i]&&P[i][3]===k?P[i]:null;const ar=!p||p[2]===s?'':s>p[2]?'<span style="color:var(--ok)">↑</span>':'<span style="color:var(--red)">↓</span>';
+    return `<div class="ob ${c}${p&&p[0]!==t?' fl':''}"><span class="k">${k}<span>${S.dead?'':ar}</span></span><span class="v">${S.dead?'—':t}</span></div>`}).join('');
+  S.prevObs=O.map(o=>[...o[1],o[0]]);
+  const run=S.fluids.filter(f=>f.on),pd=S.labs.filter(l=>!l.done).length,pb=$('pumpbar');
+  const lc=pd?`<span class="lc">Tahlil ${pd}</span>`:'';
+  if(!run.length)pb.innerHTML=`${ic(I.siv)}<span class="x" style="color:var(--muted)">Pompada akan sıvı yok</span>${lc}`;
+  else if(run.length===1){const f=run[0];pb.innerHTML=`${ic(I.siv).replace('class="vi"','class="vi drop"')}<span class="x"><b>${FN[f.type]}</b><small>idame · ${f.at}. dk'dan beri</small></span>${lc}<span class="stop" role="button" tabindex="0" data-s="${f.id}">Durdur</span>`}
+  else pb.innerHTML=`${ic(I.siv).replace('class="vi"','class="vi drop"')}<span class="x"><b>${run.length} sıvı akıyor</b><small>${run.map(f=>FN[f.type]).join(' · ')}</small></span>${lc}<span class="more">Pompalar</span>`;
+  renderGoals();
+  const off=S.dead||S.stable;document.querySelectorAll('.wb').forEach(b=>b.disabled=off);document.querySelectorAll('.act').forEach(b=>b.disabled=off);
+}
+$('pumpbar').onclick=e=>{const s=e.target.closest('[data-s]');if(s){stopF(s.dataset.s);return}if(S.fluids.filter(f=>f.on).length>1)openPumps()};
+$('last').onclick=openFile;$('goals').onclick=openGoals;
+$('dock').innerHTML=Object.entries(CAT).map(([k,[t,i,c,tt]])=>`<button type="button" class="act" data-c="${k}"><span class="chip" style="--c:var(${c});--t:var(${tt})">${ic(I[i])}</span>${t}</button>`).join('');
+$('dock').querySelectorAll('.act').forEach(b=>b.onclick=()=>openCat(b.dataset.c));
+document.querySelectorAll('.wb').forEach(b=>b.onclick=()=>advance(+b.dataset.w));document.body.classList.add('rail-open');$('railtab').onclick=()=>{const o=document.body.classList.toggle('rail-open');$('railtab').setAttribute('aria-expanded',o);$('railtab').setAttribute('aria-label',o?'Klinik işlemleri kapat':'Klinik işlemleri aç')};$('rst').onclick=init;
+$('snd').onclick=()=>{snd=!snd;$('snd').setAttribute('aria-pressed',snd);$('sndW').setAttribute('d',snd?'M15.5 9a4 4 0 0 1 0 6M18 6.5a7.5 7.5 0 0 1 0 11':'M16 9l5 6M21 9l-5 6');$('ftS').textContent='Ses: '+(snd?'açık':'kapalı');
+  if(snd&&!actx){try{actx=new (window.AudioContext||window.webkitAudioContext)()}catch(e){snd=false}}};
+
+/* ── monitör canlılığı ── */
+setInterval(()=>{if(!S||S.dead||!S.last)return;$('hr').textContent=S.last.hr+Math.round(Math.random()*4-2);$('rr').textContent=S.last.rr+Math.round(Math.random()*2-1)},1500);
+function tone(f,d,g){if(!snd||!actx)return;try{const o=actx.createOscillator(),gn=actx.createGain();o.frequency.value=f;gn.gain.value=g;o.connect(gn);gn.connect(actx.destination);o.start();o.stop(actx.currentTime+d)}catch(e){}}
+setInterval(()=>{if(!S||S.stable)return;if(S.dead||S.last.hr<140){tone(960,.12,.05);setTimeout(()=>tone(960,.12,.05),180);setTimeout(()=>tone(960,.12,.05),360)}},4000);
+function mkCh(cv){const x=cv.getContext('2d');const o={cv,x,px:0,py:null};const sz=()=>{const r=cv.getBoundingClientRect();cv.width=r.width*devicePixelRatio;cv.height=r.height*devicePixelRatio;x.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);o.px=0;o.py=null};new ResizeObserver(sz).observe(cv);return o}
+const E=mkCh($('cE')),Rr=mkCh($('cR'));
+const gs=(x,m,w,a)=>a*Math.exp(-((x-m)**2)/(2*w*w));
+function ecgW(p,e){if(e>=9.3)return .55*Math.sin(p*2*Math.PI);
+  const pa=Math.max(0,Math.min(1,1-(e-6)/2.4))*.14,qw=.018+Math.max(0,e-7)*.012,ta=.22+Math.max(0,e-5.5)*.22,tw=Math.max(.025,.06-Math.max(0,e-5.5)*.01);
+  return gs(p,.12,.025,pa)+gs(p,.30,qw*.6,-.12)+gs(p,.33,qw,1)+gs(p,.36,qw*.6,-.25)+gs(p,.62,tw,ta)}
+function draw(ch,y,col){const {x,cv}=ch,W=cv.clientWidth,H=cv.clientHeight;x.clearRect(ch.px,0,10,H);x.strokeStyle=col;x.lineWidth=1.7;x.beginPath();
+  if(ch.py!==null&&ch.px>0)x.moveTo(ch.px-1,ch.py);else x.moveTo(ch.px,y);x.lineTo(ch.px,y);x.stroke();ch.py=y;ch.px++;if(ch.px>W){ch.px=0;ch.py=null}}
+let ph=0,rph=0,lt=performance.now();
+function frame(now){const dt=Math.min(.1,(now-lt)/1000);lt=now;
+  if(S&&S.last){const hr=S.dead?0:S.last.hr,rr=S.dead?0:S.last.rr,sp=100,st=Math.max(1,Math.round(dt*sp));
+    for(let i=0;i<st;i++){ph+=hr/60/sp;rph+=rr/60/sp;
+      if(ph>=1){ph-=1;const h=$('hrt');h.classList.add('on');setTimeout(()=>h.classList.remove('on'),120);if(S.ecg)tone(hr<140?620:880,.05,.03)}
+      if(rph>=1)rph-=1;
+      if(S.ecg){const H=E.cv.clientHeight;draw(E,H*.62-ecgW(ph,S.dead?0:effK())*H*.42+(Math.random()-.5),'#38F27A');
+        const H2=Rr.cv.clientHeight;draw(Rr,H2*.55-(S.dead?0:Math.sin(rph*2*Math.PI))*H2*.28,'#F6E05E')}}}
+  requestAnimationFrame(frame)}
+const G0=window.__KRIZ;
+if(G0&&CASES[G0.case]){try{if(G0.theme)document.documentElement.dataset.theme=G0.theme}catch(e){}
+  const c=CASES[G0.case],old=c.pt[0];if(G0.name&&G0.name!==old){c.pt=[G0.name,G0.sig||c.pt[1],G0.name.toLocaleUpperCase('tr-TR')];const sw=t=>typeof t==='string'?t.split(old).join(G0.name):t;c.arrive=c.arrive.map(sw)}
+  $('pick').style.display='none';$('rst').style.display='none';document.querySelectorAll('.mnote').forEach(e=>e.style.display='none');pick(G0.case)}
+else{let k='uro';try{k=localStorage.getItem('vtx-kriz-case')||'uro'}catch(e){}if(!CASES[k])k='uro';pick(k);openPicker(true)}
+$('pick').onclick=()=>{if(S&&!S.dead&&!S.stable)openPicker();else openPicker()};
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</template>
+<script id="vtx-forget-js">
+/* ══ Unutkan sahip: aşı/parazit %45, seçili spesifik sorular %30; vakaya özel anormal cevap 2–4 işlem sonra hatırlanır ══ */
+window.VTXForget = (function () {
+  const norm = id => String(id || '').replace(/̇/g, '');
+  const LIST = ('kusma_3 kusma_4 diskilama_4 istah_1 istah_2 istah_3 istah_4 karin_3 oksuruk_4 nefes_3 burun_3 nobet_4 bilinc_3 kasinti_3 tirnak_3 idrar_1 idrar_2 idrar_4 kaza_2 '
+    + 'disari_2 disari_3 disari_4 kene_pire_3 kene_pire_4 zehir_1 zehir_2 zehir_3 zehir_4 beslenme_1 ureme_1 ureme_2 ureme_4 enerji_1 enerji_2 enerji_3 enerji_4 enerji_5 '
+    + 'davranis_3 davranis_4 davranis_5 davranis_6 agri_3 agri_4 diger_hayvanlar_1 diger_hayvanlar_3 diger_hayvanlar_4 diger_hayvanlar_6 ilac_4 tuy_3 dokuntu_4 kulak_3 agirlik_4 temas_4').split(' ');
+  const ASI = ['asi_1', 'asi_2', 'asi_4'], PAR = ['kene_pire_2'];
+  const TYPE = id => /^(diskilama_4|idrar_1|kusma_4)$/.test(id) ? 'sayma'
+    : /^(disari_|zehir_|beslenme_1|kene_pire_4|davranis_5|diger_hayvanlar_6)/.test(id) ? 'maruz'
+    : /^(ureme_1|ureme_4|ilac_|asi_|kene_pire_2|agirlik_4)/.test(id) ? 'gecmis' : 'gozlem';
+  const POOL = {
+    gozlem: ['"Dikkat etmedim açıkçası hocam."', '"Hiç fark etmedim, o kadar bakmadım."', '"Bilmiyorum, gün içinde evde olmuyorum ki."', '"Emin olamam, ona hiç dikkat etmedim."'],
+    sayma: ['"Saymadım ki hocam, birkaç kez herhalde."', '"Tam bilmiyorum, hepsini görmedim."', '"Kaç kez olduğunu söyleyemem, hiç takip etmedim."'],
+    maruz: ['"Ben görmedim ama her zaman başında değilim, bilemiyorum."', '"Bilmiyorum hocam, olmadı diyemem açıkçası."', '"Görmedim ama gözümden kaçmış olabilir."'],
+    gecmis: ['"Onunla eşim ilgileniyordu, ben hatırlamıyorum."', '"Hatırlamıyorum, kayıtlara bakmam lazım."', '"Çok emin değilim, aklımda kalmamış."'],
+    asi: ['Hangileri yapıldı tam hatırlamıyorum, karnesi evde kaldı.', 'Veteriner bir şeyler yapmıştı ama hangisi bilmiyorum.', 'Eşim götürüyordu aşılara, ben bilmiyorum.'],
+    par: ['En son ne zaman verdik hatırlamıyorum.', 'Bir ara vermiştik ama ne zamandı bilmiyorum.', 'Onu hiç takip etmedim açıkçası.']
+  };
+  let S = null;
+  const rnd = () => Math.random();
+  const pick = (arr, seed) => arr[Math.abs(seed) % arr.length];
+  const hash = s => { let h = 7; for (const ch of String(s)) h = (h * 31 + ch.charCodeAt(0)) | 0; return h; };
+  const stem = t => String(t || '').toLocaleLowerCase('tr-TR').replace(/<[^>]+>|\*\*/g, ' ').split(/[^a-zçğıöşü]+/).filter(w => w.length >= 5).map(w => w.slice(0, 5));
+  const STOP = new Set(['hocam', 'herha', 'sonra', 'kadar', 'zaman', 'günde', 'gündü', 'çünkü', 'değil', 'olmad', 'yapıy', 'birka']);
+  function qText(id) {
+    const Q = window.QUESTIONS || {};
+    for (const c of Object.values(Q)) for (const s of Object.values(c.subcategories || {})) for (const q of s.questions || []) if (norm(q.id) === norm(id)) return q.q;
+    return id;
+  }
+  function complaintText(c) { const cp = (c.anamnez || {}).complaint; return (Array.isArray(cp) ? cp.join(' ') : String(cp || '')) + ' ' + (window._shownComplaint || ''); }
+  function start() {
+    S = null;
+    if (window.__vtxTour || typeof currentCase === 'undefined' || !currentCase) return;
+    if (!currentCase._clinicMode) { try { currentCase = JSON.parse(JSON.stringify(currentCase)); } catch (e) { return; } }
+    const c = currentCase;
+    S = { forget: new Set(), vac: null, acts: 0, last: 0, pending: [], forgotten: [], recalled: [], seed: (rnd() * 1e9) | 0, busy: false };
+    if (rnd() < 0.45) { const x = rnd(); S.vac = x < 0.4 ? 'asi' : x < 0.8 ? 'par' : 'both'; }
+    LIST.forEach(id => { if (rnd() < 0.30) S.forget.add(id); });
+    if (S.vac === 'asi' || S.vac === 'both') ASI.forEach(id => S.forget.add(id));
+    if (S.vac === 'par' || S.vac === 'both') PAR.forEach(id => S.forget.add(id));
+    const v = c.anamnez && c.anamnez.vaccine;
+    if (S.vac && typeof v === 'string') {
+      c._vaccineReal = v;
+      const parts = v.split('|');
+      const fix = (p, kind) => { const i = p.indexOf(':'); if (i < 0) return p; return p.slice(0, i + 1) + ' **Hatırlamıyor** — "' + pick(POOL[kind], S.seed + kind.length) + '" '; };
+      if (S.vac !== 'par' && parts[0]) parts[0] = fix(parts[0], 'asi');
+      if (S.vac !== 'asi' && parts[1]) parts[1] = ' ' + fix(parts[1], 'par').trim();
+      c.anamnez.vaccine = parts.join(' | ').replace(/\s+\|\s+/g, ' | ').trim();
+    }
+  }
+  function filter(qId, catId, answer) {
+    if (!S) return answer;
+    const id = norm(qId);
+    if (!S.forget.has(id)) return answer;
+    const caseAns = (typeof findCaseAnswer === 'function') ? findCaseAnswer((currentCase && currentCase.questionAnswers) || {}, qId, catId) : null;
+    const abnormal = !!caseAns && typeof isAbnormalAnswer === 'function' && isAbnormalAnswer(caseAns);
+    if (abnormal && !ASI.includes(id) && !PAR.includes(id)) {
+      const cs = new Set(stem(complaintText(currentCase)).filter(w => !STOP.has(w)));
+      const hit = [...new Set(stem(caseAns))].filter(w => !STOP.has(w) && cs.has(w)).length;
+      if (hit >= 2) return answer;                    // şikayette zaten anlatılan bilgi unutulmaz
+    }
+    const phrase = pick(POOL[TYPE(id)], S.seed + hash(id));
+    S.forgotten.push({ qId, q: qText(qId), real: answer, at: S.acts });
+    if (abnormal) S.pending.push({ qId, q: qText(qId), real: answer, at: S.acts, due: S.acts + 2 + Math.floor(rnd() * 3) });
+    return phrase;
+  }
+  function recall(p) {
+    S.busy = true;
+    try {
+      window._aqAnswered = window._aqAnswered || {};
+      window._aqAnswered[p.qId] = p.real;
+      S.recalled.push({ qId: p.qId, after: S.acts - p.at });
+      const real = String(p.real || '').replace(/^"|"$/g, '');
+      const body = `<b>${p.q}</b><br><i>"Hocam bir şey aklıma geldi… ${real}"</i>`;
+      if (typeof showToast === 'function') showToast('💬 Sahip bir şey hatırladı — vaka dosyasına bak');
+      if (typeof mobileMode !== 'undefined' && mobileMode && typeof mobLog === 'function') mobLog('Sahip hatırladı', body);
+      else if (typeof addMonitorEntry === 'function') addMonitorEntry('warning', 'SAHİP HATIRLADI', body);
+      const ans = document.getElementById('aqans_' + p.qId);
+      if (ans) { const d = ans.querySelector('div:last-child'); if (d) d.textContent = p.real; }
+      try { navigator.vibrate && navigator.vibrate(60); } catch (e) {}
+    } finally { S.busy = false; }
+  }
+  function tick() {
+    if (!S || S.busy) return;
+    const now = Date.now(); if (now - S.last < 250) return; S.last = now;
+    S.acts++;
+    const i = S.pending.findIndex(p => p.due <= S.acts);
+    if (i >= 0) { const p = S.pending.splice(i, 1)[0]; setTimeout(() => recall(p), 400); }
+  }
+  function reviewHTML() {
+    if (!S || (!S.forgotten.length && !S.vac)) return '';
+    const rec = new Map(S.recalled.map(r => [r.qId, r.after]));
+    const esc = t => String(t || '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+    let li = '';
+    if (S.vac) li += `<li>Aşı/parazit geçmişi: sahip ${S.vac === 'both' ? 'aşıları da parazit ilacını da' : S.vac === 'asi' ? 'aşıları' : 'parazit ilacını'} hatırlayamadı.</li>`;
+    S.forgotten.forEach(f => { li += `<li>${esc(f.q)} — ${rec.has(f.qId) ? `ilk soruşta hatırlamadı, ${rec.get(f.qId)} işlem sonra söyledi` : 'sahip hatırlayamadı'}</li>`; });
+    return `<div class="rb-sec"><div class="rb-sec-title" style="color:var(--accent-cyan)">💬 SAHİBİN HATIRLAYAMADIKLARI</div><ul style="margin:0;padding-left:18px;font-size:11px;color:var(--text-secondary);line-height:1.8">${li}</ul></div>`;
+  }
+  return { start, filter, tick, reviewHTML, get state() { return S; } };
+})();
+</script>
+<script id="vtx-kriz-js">
+/* ══ Acil mod (kriz): seçili vakalar acil mod açıkken %75 ihtimalle krizde gelir; stabilizasyon ekranı → normal vaka ══ */
+window.VTXKriz = (function () {
+  const MAP = { uro: 'uro', hernia: 'hernia', hcm_ate: 'hcm', asthma: 'asthma' };
+  let R = null, OV = null;
+  const plain = s => String(s || '').replace(/\*\*/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const esc = t => String(t || '').replace(/[&<>"]/g, m => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[m]));
+  function key() { return (currentCase && currentCase._realKey) || (typeof currentCaseKey !== 'undefined' ? currentCaseKey : null); }
+  function isOpen() { return !!OV; }
+  function maybeStart() {
+    R = null;
+    if (OV) close();
+    if (typeof emergencyModeEnabled === 'undefined' || !emergencyModeEnabled || window.__vtxTour || !currentCase) return;
+    const k = MAP[key()]; if (!k) return;
+    if (Math.random() >= 0.75) return;
+    setTimeout(() => open(k), 120);
+  }
+  function open(k) {
+    const tpl = document.getElementById('vtx-kriz-tpl'); if (!tpl || !currentCase) return;
+    const a = currentCase.anamnez || {};
+    const nm = (String(a.name || '').match(/\*\*(.+?)\*\*/) || [])[1] || '';
+    const sig = plain(a.demog).split(/[.;]/)[0].slice(0, 60);
+    const theme = document.body.classList.contains('u2-dark') ? 'dark' : 'light';
+    const cfg = { case: k, name: nm || undefined, sig: sig || undefined, theme };
+    OV = document.createElement('div');
+    OV.id = 'vtx-kriz-ov';
+    OV.style.cssText = 'position:fixed;inset:0;z-index:9500;background:#0F1517';
+    const f = document.createElement('iframe');
+    f.title = 'Kriz';
+    f.style.cssText = 'border:0;width:100%;height:100%;display:block';
+    f.srcdoc = '<!DOCTYPE html><html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>VetTEX Kriz</title><script>window.__KRIZ=' + JSON.stringify(cfg).replace(/</g, '\\u003c') + ';<\/script>'
+      + tpl.innerHTML + '</html>';
+    OV.appendChild(f);
+    document.body.appendChild(OV);
+    try { SoundSystem && SoundSystem.playEmergency && SoundSystem.playEmergency(); } catch (e) {}
+  }
+  function close() { if (OV) { OV.remove(); OV = null; } }
+  function prefixComplaint() {
+    const pre = 'Dediğim gibi hocam, ';
+    const lowFirst = t => t ? t.charAt(0).toLocaleLowerCase('tr-TR') + t.slice(1) : t;
+    const fx = t => { if (typeof t !== 'string' || t.indexOf(pre) >= 0) return t; const i = t.indexOf('"'); return i >= 0 ? t.slice(0, i + 1) + pre + lowFirst(t.slice(i + 1)) : pre + lowFirst(t); };
+    if (window._shownComplaint) window._shownComplaint = fx(window._shownComplaint);
+    if (currentCase && currentCase.anamnez) { const cp = currentCase.anamnez.complaint; currentCase.anamnez.complaint = Array.isArray(cp) ? cp.map(fx) : fx(cp); }
+    const b = document.querySelector('#mob-acc-complaint .mob-accordion-body');
+    if (b && window._shownComplaint && typeof notePenHTML === 'function') b.innerHTML = notePenHTML('Şikayet', window._shownComplaint) + parseMarkdown(window._shownComplaint);
+  }
+  function done(kind, pay) {
+    R = Object.assign({ kind }, pay || {});
+    close();
+    if (kind === 'stable') {
+      if (R.neAsked) prefixComplaint();
+      if (typeof showToast === 'function') showToast('✓ Hasta stabilize oldu — vakaya normal şekilde devam et');
+      const sum = `Kriz ${R.t}. dakikada stabilize edildi. Problemler: ${R.problems.map(p => p.t).join(', ')}.`;
+      if (typeof mobileMode !== 'undefined' && mobileMode && typeof mobLog === 'function') mobLog('Kriz özeti', sum);
+      else if (typeof addMonitorEntry === 'function') addMonitorEntry('info', 'KRİZ ÖZETİ', sum);
+    } else {
+      try { VTXStats.abandonIfOpen(); } catch (e) {}
+      if (typeof mobileMode !== 'undefined' && mobileMode && typeof mobGoHome === 'function') mobGoHome();
+      else if (typeof backToMainMenu === 'function') backToMainMenu();
+      setTimeout(() => { if (typeof openModal === 'function') openModal('🚨 KRİZ · EXİTUS', '<div style="text-align:left">' + reviewHTML() + '</div>'); }, 200);
+    }
+  }
+  function reviewHTML() {
+    if (!R) return '';
+    const li = a => a.length ? '<ul style="margin:4px 0 8px;padding-left:18px">' + a.join('') + '</ul>' : '<div style="margin:4px 0 8px">—</div>';
+    const pr = li(R.problems.map(p => `<li>${esc(p.t)} — ${p.found ? 'bulundu' : '<b>bulunamadı</b>'}${p.solved ? ', çözüldü' : ', <b>çözülmedi</b>'}</li>`));
+    const gd = li(R.good.map(g => `<li>✓ ${esc(g)}</li>`));
+    const ms = li(R.mist.map(m => `<li><b>${esc(m[0])}:</b> ${esc(m[1])}</li>`));
+    return `<div class="rb-sec"><div class="rb-sec-title" style="color:var(--accent-red)">🚨 KRİZ / STABİLİZASYON — ${esc(R.title)}</div>
+      <div style="padding:10px 14px;background:rgba(231,76,60,.06);border:1px solid rgba(231,76,60,.25);border-radius:8px;font-size:11px;color:var(--text-secondary);line-height:1.7">
+      <div><b>${R.kind === 'stable' ? `Stabil · ${R.t}. dk` : `Exitus · ${R.t}. dk`}</b>${R.kind !== 'stable' && R.why ? ' — ' + esc(R.why) : ''}</div>
+      <div style="margin-top:6px;color:var(--text-muted)">Problem listesi</div>${pr}
+      <div style="color:var(--text-muted)">Doğru adımlar</div>${gd}
+      <div style="color:var(--text-muted)">Hatalar</div>${ms}
+      <div style="color:var(--text-muted)">İdeal akış</div><div>${esc(R.ideal)}</div></div></div>`;
+  }
+  return { maybeStart, done, reviewHTML, isOpen, close, get report() { return R; } };
 })();
 </script>
 <script id="vtx-tour-js">
