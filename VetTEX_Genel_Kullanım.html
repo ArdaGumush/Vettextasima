@@ -4923,6 +4923,8 @@ function mobDoMicro(type) {
   </div>`;
 
   openModal('🔬 ' + (labels[type]||type).toUpperCase(), html);
+  // Abdominosentez/Rivalta'da yorumlanacak görsel yok → sonuç kilitsiz, doğrudan açılır
+  if (type === 'effusion' && !imgUrl) { const lb = document.querySelector('#mob-micro-lock-effusion button'); if (lb) mobUnlockPanel(lb); }
 }
 
 function mobDoRapidKit(sampleType) {
@@ -6684,7 +6686,7 @@ function doMicro(type) {
   // 6. Ekrana pencereyi (Modal) aç
   let modalContent = (imgUrl && imgUrl !== "null") 
     ? `<div style="margin-bottom:16px;"><img src="${imgUrl}" style="width:100%; border-radius:7px; border:1px solid var(--border)"></div>`
-    : `<div class="modal-img-placeholder" style="opacity:.4">🔬 Görsel Mevcut Değil</div>`;
+    : (type === 'effusion' ? '' : `<div class="modal-img-placeholder" style="opacity:.4">🔬 Görsel Mevcut Değil</div>`);
 
   // Kit butonu — kan ve dışkı için
   const showKitBtn = (type === 'blood' || type === 'stool');
@@ -6704,7 +6706,10 @@ function doMicro(type) {
     </div>`;
 
   openModal('MİKROSKOBİK BAKI — ' + label, modalContent);
-  addMonitorEntry('lab', 'MİKROSKOBİK BAKI — ' + label, '🔒 Sonuç kilidi aktif');
+  // Abdominosentez/Rivalta'da yorumlanacak görsel yok → sonuç kilitsiz, doğrudan açılır
+  const noImgEff = type === 'effusion' && !(imgUrl && imgUrl !== "null");
+  if (noImgEff) { const lb = document.querySelector('#interp-lock-micro-effusion button'); if (lb) unlockPanel(lb); }
+  else addMonitorEntry('lab', 'MİKROSKOBİK BAKI — ' + label, '🔒 Sonuç kilidi aktif');
 }
 function revealMicroInterp(type) {
   const lockEl = document.getElementById('interp-lock-micro-' + type);
