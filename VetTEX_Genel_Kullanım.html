@@ -10494,7 +10494,10 @@ function report(ok,why){
     const pay={ok,t:S.t,why:why||'',title:C.title,okTxt:C.okTxt,ideal:C.ideal,problems:P,good:[...S.good].filter(k=>C.G[k]).map(k=>C.G[k]),mist:mi,neAsked:!!S.neAsked};
     $('shT').textContent=ok?'Hasta stabilize oldu':'Hasta kaybedildi';$('shP').textContent=ok?'Kriz özeti vaka sonu karnesine eklenecek. Şimdi vakaya normal şekilde devam et: anamnez, muayene, tetkik ve tanı.':'Kriz özeti aşağıda.';
     const bx=$('shB');bx.querySelectorAll('.btn').forEach(b=>b.remove());bx.insertAdjacentHTML('beforeend',`<button type="button" class="btn" id="gdone">${ok?'Vakaya devam et':'Vakalara dön'}</button>`);
-    $('sheet').classList.add('on');$('gdone').onclick=()=>{try{parent.VTXKriz.done(ok?'stable':'dead',pay)}catch(e){}};return}
+    $('sheet').classList.add('on');const fin=()=>{try{parent.VTXKriz.done(ok?'stable':'dead',pay)}catch(e){}};$('gdone').onclick=fin;
+    /* Özet penceresi kapatılırsa (Kapat / dışarı dokunma) oyun kilitlenmesin: altta sabit devam düğmesi kalır */
+    if(!$('gfab')){document.body.insertAdjacentHTML('beforeend',`<div id="gfab" style="position:fixed;left:0;right:0;bottom:0;z-index:40;padding:10px 14px calc(10px + env(safe-area-inset-bottom));background:var(--surface);box-shadow:0 -6px 20px rgba(0,0,0,.18);display:flex;gap:8px"><button type="button" class="btn" id="gfabR" style="margin-top:0;flex:1;background:transparent;color:var(--ink);border:1px solid var(--rule)">Özeti gör</button><button type="button" class="btn" id="gfabGo" style="margin-top:0;flex:2">${ok?'Vakaya devam et':'Vakalara dön'}</button></div>`)}
+    $('gfabGo').onclick=fin;$('gfabR').onclick=()=>report(ok,why);return}
   $('sheet').classList.add('on');$('again').onclick=init;$('look').onclick=closeSheet;$('other').onclick=()=>openPicker()}
 
 /* ── hedefler ── */
