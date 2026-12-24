@@ -7880,7 +7880,17 @@ const VTXBilling = {
   product() { const st = this.store(); return st ? st.get(BILLING_PRODUCT_ID, CdvPurchase.Platform.GOOGLE_PLAY) : null; },
   offer() {
     const p = this.product(); if (!p) return null;
-    return (p.offers || []).find(o => String(o.id).split('@')[0] === BILLING_PLAN_ID || String(o.id).indexOf(BILLING_PLAN_ID) >= 0) || p.getOffer();
+    const mine = (p.offers || []).filter(o => String(o.id).split('@')[0] === BILLING_PLAN_ID || String(o.id).indexOf(BILLING_PLAN_ID) >= 0);
+    // Ücretsiz deneme teklifi varsa onu seç (Google Play, denemeyi sadece hak eden kullanıcıya listeler)
+    return mine.find(o => this._trialPhase(o)) || mine[0] || p.getOffer();
+  },
+  _trialPhase(o) { return ((o && o.pricingPhases) || []).find(ph => Number(ph.priceMicros) === 0) || null; },
+  // Ücretsiz deneme süresi (gün) — yoksa 0. Süre ISO 8601: P3D, P1W …
+  trialDays() {
+    const ph = this._trialPhase(this.offer()); if (!ph) return 0;
+    const m = String(ph.billingPeriod || '').match(/^P(?:(\d+)W)?(?:(\d+)D)?$/);
+    if (!m) return 0;
+    return (+m[1] || 0) * 7 + (+m[2] || 0);
   },
   priceText() {
     const o = this.offer(), ph = o && o.pricingPhases && o.pricingPhases[o.pricingPhases.length - 1];
@@ -7972,6 +7982,7 @@ function openPaywall(reason) {
   }
   const prem = VTX.premium();
   const email = VTX.session && VTX.session.user && VTX.session.user.email;
+  const trial = prem ? 0 : VTXBilling.trialDays(), price = VTXBilling.priceText();
   const until = prem ? new Date(VTX.profile.premium_until).toLocaleDateString('tr-TR') : '';
   const html = '<div class="pw-wrap">'
     + (reason ? '<div class="pw-reason">' + freeEsc(reason) + '</div>' : '')
@@ -7983,8 +7994,12 @@ function openPaywall(reason) {
     + '<li>🆕 Eklenen her yeni vaka otomatik olarak açılır</li>'
     + '<li>📴 İndirilen vakalar internetsiz de oynanır</li>'
     + '</ul>'
-    + (prem ? '' : '<button type="button" class="pw-buy" onclick="VTXBilling.subscribe()">⭐ PREMIUM\'A GEÇ' + (VTXBilling.priceText() ? ' · ' + freeEsc(VTXBilling.priceText()) + ' / 6 ay' : '') + '</button>')
-    + (prem ? '' : '<div class="pw-acc">6 aylık abonelik, iptal edilmezse dönem sonunda otomatik yenilenir. İstediğin zaman Google Play → Ödemeler ve abonelikler bölümünden iptal edebilirsin.</div>')
+    + (prem ? '' : (trial
+        ? '<button type="button" class="pw-buy" onclick="VTXBilling.subscribe()">⭐ ' + trial + ' GÜN ÜCRETSİZ DENE</button>'
+          + '<div class="pw-acc" style="margin-top:6px">' + trial + ' gün ücretsiz, sonra ' + (price ? freeEsc(price) + ' / 6 ay' : '6 aylık abonelik') + '</div>'
+        : '<button type="button" class="pw-buy" onclick="VTXBilling.subscribe()">⭐ PREMIUM\'A GEÇ' + (price ? ' · ' + freeEsc(price) + ' / 6 ay' : '') + '</button>'))
+    + (prem ? '' : '<div class="pw-acc">' + (trial ? 'Deneme süresi bitmeden iptal etmezsen ' + trial + '. günün sonunda ücretlendirilirsin. ' : '')
+        + '6 aylık abonelik, iptal edilmezse dönem sonunda otomatik yenilenir. İstediğin zaman Google Play → Ödemeler ve abonelikler bölümünden iptal edebilirsin.</div>')
     + '<button type="button" class="pw-link" onclick="VTXBilling.restore()">Satın alımları geri yükle</button>'
     + (email ? '<div class="pw-acc">' + freeEsc(email) + '</div>' : '')
     + '</div>';
