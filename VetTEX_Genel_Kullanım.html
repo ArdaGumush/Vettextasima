@@ -10624,7 +10624,7 @@ window.VTXForget = (function () {
   const ASI = ['asi_1', 'asi_2', 'asi_4'], PAR = ['kene_pire_2'];
   const TYPE = id => /^(diskilama_4|idrar_1|kusma_4)$/.test(id) ? 'sayma'
     : /^(disari_|zehir_|beslenme_1|kene_pire_4|davranis_5|diger_hayvanlar_6)/.test(id) ? 'maruz'
-    : /^(ureme_1|ureme_4|ilac_|asi_|kene_pire_2|agirlik_4)/.test(id) ? 'gecmis' : 'gozlem';
+    : /^(ureme_1|ureme_4|ilac_|asi_|kene_pire_2)/.test(id) ? 'gecmis' : 'gozlem';
   const POOL = {
     gozlem: ['"Dikkat etmedim açıkçası hocam."', '"Hiç fark etmedim, o kadar bakmadım."', '"Bilmiyorum, gün içinde evde olmuyorum ki."', '"Emin olamam, ona hiç dikkat etmedim."'],
     sayma: ['"Saymadım ki hocam, birkaç kez herhalde."', '"Tam bilmiyorum, hepsini görmedim."', '"Kaç kez olduğunu söyleyemem, hiç takip etmedim."'],
@@ -10644,6 +10644,9 @@ window.VTXForget = (function () {
     for (const c of Object.values(Q)) for (const s of Object.values(c.subcategories || {})) for (const q of s.questions || []) if (norm(q.id) === norm(id)) return q.q;
     return id;
   }
+  const STOP3 = new Set(['son', 'gün', 'zam', 'kad', 'sür', 'her', 'hiç', 'bir', 'old', 'değ', 'gib', 'ger', 'evd', 'ola', 'yap', 'çok', 'bil', 'dah', 'önc', 'şim', 'eve', 'kez', 'haf', 'biz', 'ben', 'ama', 'san', 'hoc', 'evi', 'esk', 'yak', 'tam', 'şey', 'nor']);
+  const stem3 = t => [...new Set(String(t || '').toLocaleLowerCase('tr-TR').replace(/i̇/g, 'i').replace(/<[^>]+>|\*\*/g, ' ').split(/[^a-zçğıöşü]+/).filter(w => w.length >= 5).map(w => w.slice(0, 3)))].filter(w => !STOP3.has(w));
+  function diffText(c) { return ((c && c.diffQuestions) || []).map(d => (d && d.a) || '').join(' '); }
   function complaintText(c) { const cp = (c.anamnez || {}).complaint; return (Array.isArray(cp) ? cp.join(' ') : String(cp || '')) + ' ' + (window._shownComplaint || ''); }
   function start() {
     S = null;
@@ -10671,10 +10674,17 @@ window.VTXForget = (function () {
     if (!S.forget.has(id)) return answer;
     const caseAns = (typeof findCaseAnswer === 'function') ? findCaseAnswer((currentCase && currentCase.questionAnswers) || {}, qId, catId) : null;
     const abnormal = !!caseAns && typeof isAbnormalAnswer === 'function' && isAbnormalAnswer(caseAns);
+    // Vakanın kendi cevabı zaten belirsizse ("bilemiyoruz", "hatırlamıyoruz") onu söyler — üstüne unutma/hatırlama eklenmez
+    if (caseAns && /bil(mi|emi)yor|hatırlamıyor|emin değil/i.test(caseAns)) return answer;
     if (abnormal && !ASI.includes(id) && !PAR.includes(id)) {
-      const cs = new Set(stem(complaintText(currentCase)).filter(w => !STOP.has(w)));
-      const hit = [...new Set(stem(caseAns))].filter(w => !STOP.has(w) && cs.has(w)).length;
-      if (hit >= 2) return answer;                    // şikayette zaten anlatılan bilgi unutulmaz
+      // Sahibin gözüyle gördüğü belirtiler (halsizlik, iştah, su, dışkı/idrar sayısı, nefes…) unutulmaz — kliniğe zaten bunun için geldi
+      const ty = TYPE(id);
+      if (ty === 'gozlem' || ty === 'sayma') return answer;
+      // "Evde başka hayvan yok" gibi durum bilgileri unutulmaz/hatırlanmaz
+      if (/başka hayvan yok|tek (kedi|köpek)|evde başka/i.test(caseAns)) return answer;
+      // Şikayette ya da ayırıcı tanı sorularında geçen bilgi unutulmaz (geniş eşleşme: "yuttu" ≈ "yutabiliyor")
+      const known = new Set(stem3(complaintText(currentCase) + ' ' + diffText(currentCase)));
+      if (stem3(caseAns).some(w => known.has(w))) return answer;
     }
     const phrase = pick(POOL[TYPE(id)], S.seed + hash(id));
     S.forgotten.push({ qId, q: qText(qId), real: answer, at: S.acts });
