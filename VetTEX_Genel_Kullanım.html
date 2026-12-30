@@ -9953,15 +9953,18 @@ window.__vtxBack = function (opts) {
    COLOUR and TYPE: VetTEX UI2 tokenları (kâğıt, scrub mavisi, iyot), Archivo condensed + IBM Plex Mono
    LAYOUT: telefonda üst başlık, kaydırılan dosya, alt işlem paneli; geniş ekranda panel sağda */
 :root{color-scheme:light dark;
---paper:light-dark(#EEF1F0,#0F1517);--surface:light-dark(#FFFFFF,#172124);--ink:light-dark(#1D2A2C,#E4ECEE);--ink-2:light-dark(#34474A,#C2CDD0);--muted:light-dark(#566567,#8C9DA1);
---rule:light-dark(#C9D1CF,#2A373B);--rule-soft:light-dark(#E6EAE9,#223034);--field:light-dark(#AEB9B7,#3B4A4E);--hover:light-dark(#F3F6F5,#1F2C30);
---scrub:light-dark(#2D5C7F,#3E7CAE);--scrub-t:light-dark(#DCE7EF,#17303F);--iod:light-dark(#A6461A,#E0794A);--iod-d:light-dark(#7A2F0E,#F2A27C);--iod-t:light-dark(#F7E4DA,#3A2216);
---ok:light-dark(#2F6B45,#4FB57A);--ok-t:light-dark(#DDEDE2,#16301F);--red:light-dark(#B3262E,#E5605F);
---c-an:light-dark(#2D5C7F,#7FB2DA);--t-an:light-dark(#DCE7EF,#17303F);--c-mu:light-dark(#2F6B45,#6CC08E);--t-mu:light-dark(#DDEDE2,#16301F);
---c-il:light-dark(#46525C,#A9B6C0);--t-il:light-dark(#E3E7EA,#243036);--c-lab:light-dark(#6A3F8C,#B58BD8);--t-lab:light-dark(#ECE3F3,#2A2036);
---c-go:light-dark(#1D6A75,#5FC0CC);--t-go:light-dark(#D9ECEE,#12303A);--c-kit:light-dark(#A6461A,#E0875A);--t-kit:light-dark(#F7E4DA,#3A2216);
+--paper:#EEF1F0;--surface:#FFFFFF;--ink:#1D2A2C;--ink-2:#34474A;--muted:#566567;
+--rule:#C9D1CF;--rule-soft:#E6EAE9;--field:#AEB9B7;--hover:#F3F6F5;
+--scrub:#2D5C7F;--scrub-t:#DCE7EF;--iod:#A6461A;--iod-d:#7A2F0E;--iod-t:#F7E4DA;
+--ok:#2F6B45;--ok-t:#DDEDE2;--red:#B3262E;
+--c-an:#2D5C7F;--t-an:#DCE7EF;--c-mu:#2F6B45;--t-mu:#DDEDE2;
+--c-il:#46525C;--t-il:#E3E7EA;--c-lab:#6A3F8C;--t-lab:#ECE3F3;
+--c-go:#1D6A75;--t-go:#D9ECEE;--c-kit:#A6461A;--t-kit:#F7E4DA;
 --f:'Archivo',system-ui,sans-serif;--m:'IBM Plex Mono',ui-monospace,monospace}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+/* eski tarayıcılar light-dark() tanımıyor: koyu tema değerleri ayrıca */
+:root[data-theme=dark]{--paper:#0F1517;--surface:#172124;--ink:#E4ECEE;--ink-2:#C2CDD0;--muted:#8C9DA1;--rule:#2A373B;--rule-soft:#223034;--field:#3B4A4E;--hover:#1F2C30;--scrub:#3E7CAE;--scrub-t:#17303F;--iod:#E0794A;--iod-d:#F2A27C;--iod-t:#3A2216;--ok:#4FB57A;--ok-t:#16301F;--red:#E5605F;--c-an:#7FB2DA;--t-an:#17303F;--c-mu:#6CC08E;--t-mu:#16301F;--c-il:#A9B6C0;--t-il:#243036;--c-lab:#B58BD8;--t-lab:#2A2036;--c-go:#5FC0CC;--t-go:#12303A;--c-kit:#E0875A;--t-kit:#3A2216}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--paper:#0F1517;--surface:#172124;--ink:#E4ECEE;--ink-2:#C2CDD0;--muted:#8C9DA1;--rule:#2A373B;--rule-soft:#223034;--field:#3B4A4E;--hover:#1F2C30;--scrub:#3E7CAE;--scrub-t:#17303F;--iod:#E0794A;--iod-d:#F2A27C;--iod-t:#3A2216;--ok:#4FB57A;--ok-t:#16301F;--red:#E5605F;--c-an:#7FB2DA;--t-an:#17303F;--c-mu:#6CC08E;--t-mu:#16301F;--c-il:#A9B6C0;--t-il:#243036;--c-lab:#B58BD8;--t-lab:#2A2036;--c-go:#5FC0CC;--t-go:#12303A;--c-kit:#E0875A;--t-kit:#3A2216}}
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%}
 body{margin:0;background:var(--paper);color:var(--ink);font:15px/1.5 var(--f);-webkit-font-smoothing:antialiased;overflow:hidden}
@@ -10008,7 +10011,7 @@ svg.vi{width:1.05em;height:1.05em;vertical-align:-.16em;flex-shrink:0;fill:none;
 .al{display:flex;align-items:center;padding:2px 8px;font-size:12px;font-weight:600;min-height:21px;color:#6F8C83}
 .al.hi{background:#C3141B;color:#fff;animation:blink 1s steps(2) infinite}.al.md{background:#C99A0E;color:#111}
 .ch{display:grid;grid-template-columns:minmax(0,1fr) 100px;border-top:1px solid #0E1A17}
-.wv{position:relative;height:clamp(40px,calc((100dvh - 590px)/2),120px)}.wv canvas{position:absolute;inset:0;width:100%;height:100%}
+.wv{position:relative;height:clamp(40px,calc((100vh - 590px)/2),120px);height:clamp(40px,calc((100dvh - 590px)/2),120px)}.wv canvas{position:absolute;inset:0;width:100%;height:100%}
 .wv .lb{position:absolute;left:6px;top:2px;font-size:10.5px;z-index:1}
 .wv .na{position:absolute;inset:0;display:grid;place-items:center;font-size:11.5px;color:#5A6F69}
 .nb{border-left:1px solid #0E1A17;padding:2px 7px;display:flex;flex-direction:column;justify-content:space-between}
@@ -10040,7 +10043,7 @@ svg.vi{width:1.05em;height:1.05em;vertical-align:-.16em;flex-shrink:0;fill:none;
 .ob{background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:5px 9px;line-height:1.25}
 .ob .k{font-size:11.5px;color:var(--muted);display:flex;justify-content:space-between}
 .ob .v{font-size:13.5px;font-weight:650;display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.ob.bad{border-color:color-mix(in srgb,var(--red) 45%,var(--rule))}.ob.bad .v{color:var(--red)}.ob.warn .v{color:var(--iod)}.ob.good .v{color:var(--ok)}
+.ob.bad{border-color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,var(--rule))}.ob.bad .v{color:var(--red)}.ob.warn .v{color:var(--iod)}.ob.good .v{color:var(--ok)}
 .ob.fl{animation:obf 1.4s ease-out}@keyframes obf{0%{background:var(--scrub-t)}100%{background:var(--surface)}}
 .strip{display:flex;align-items:center;gap:8px;background:var(--surface);border:1px solid var(--rule);border-radius:8px;padding:6px 6px 6px 10px;min-height:44px;width:100%;text-align:left;cursor:pointer}
 .strip .x{flex:1;font-size:13.5px;line-height:1.3;overflow:hidden}.strip .x b{font-weight:700}.strip .x small{display:block;color:var(--muted);font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -10139,7 +10142,7 @@ button:focus-visible{outline:3px solid var(--scrub);outline-offset:2px}
 <style>
 #sheet{position:fixed;inset:0;z-index:50;display:none}#sheet.on{display:block}
 .scrim{position:absolute;inset:0;background:rgba(20,28,30,.45)}
-.panel{position:absolute;left:0;right:0;bottom:0;max-height:84dvh;background:var(--surface);border-radius:16px 16px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;animation:up .22s cubic-bezier(.22,1,.36,1)}
+.panel{position:absolute;left:0;right:0;bottom:0;max-height:84vh;max-height:84dvh;background:var(--surface);border-radius:16px 16px 0 0;box-shadow:0 -10px 30px rgba(0,0,0,.25);display:flex;flex-direction:column;animation:up .22s cubic-bezier(.22,1,.36,1)}
 @media(min-width:900px){.panel{left:50%;width:560px;margin-left:-280px;bottom:auto;top:8vh;border-radius:16px}}
 @keyframes up{from{transform:translateY(40px);opacity:.4}}
 .grab{width:40px;height:4px;border-radius:2px;background:var(--rule);margin:8px auto 0}
